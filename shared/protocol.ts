@@ -14,6 +14,9 @@ export const DEV_SAME_MACHINE_ORIGINS = [
   `https://127.0.0.1:${String(DEV_PORT)}`,
 ];
 export const VERIFY_PATH_PREFIX = '/verify';
+export const ACCOUNT_PATH_PREFIX = '/account';
+export const ACCOUNT_LOGIN_PATH = '/account/login';
+export const ACCOUNT_PASSWORD_PATH = '/account/password';
 export const VERIFY_REQUEST_PATH = '/verify/request';
 export const VERIFY_CONFIRM_PATH = '/verify/confirm';
 export const VERIFY_SESSION_PATH = '/verify/session';
@@ -197,7 +200,12 @@ export function isSameEpoch(a: EntryId, b: EntryId): boolean {
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 512;
 
-export type PasswordFailure = 'weak_password';
+export type AuthFailure = 'weak_password' | 'invalid_credentials' | 'password_required';
+
+export type AccountRole = 'member' | 'admin';
+
+export const LOGIN_MAX_FAILURES = 10;
+export const LOGIN_WINDOW_MS = 900_000;
 
 export type VerifyFailure = 'invalid_code' | 'rate_limited';
 

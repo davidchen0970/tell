@@ -9,7 +9,7 @@ import {
   VERIFY_CODE_PATTERN,
 } from './protocol';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './protocol';
-import type { PasswordFailure, VerifyFailure } from './protocol';
+import type { AuthFailure, VerifyFailure } from './protocol';
 import type {
   ChatEntry,
   ClientMessage,
@@ -315,7 +315,7 @@ const ADDRESS_PATTERN = new RegExp(
   `^[${ADDRESS_LOCAL}]+(?:\\.[${ADDRESS_LOCAL}]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$`,
 );
 
-export type HttpReject = VerifyFailure | PasswordFailure | 'invalid_request';
+export type HttpReject = VerifyFailure | AuthFailure | 'invalid_request';
 
 export type HttpOutcome<T> = { ok: true; value: T } | { ok: false; reason: HttpReject };
 

@@ -1,6 +1,8 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  LOGIN_MAX_FAILURES,
+  LOGIN_WINDOW_MS,
   VERIFY_ADDRESS_HOURLY_LIMIT,
   VERIFY_CODE_LENGTH,
   VERIFY_CODE_TTL_MS,
@@ -9,7 +11,8 @@ import {
   VERIFY_SOURCE_HOURLY_LIMIT,
   VERIFY_WINDOW_MS,
 } from '../shared/protocol';
-import type { VerifyFailure } from '../shared/protocol';
+import type { AccountRole, AuthFailure, VerifyFailure } from '../shared/protocol';
+import { hashPassword, verifyPassword } from './passwords';
 import type { Mailer } from './mailer';
 
 export interface RequestOutcome {
@@ -22,20 +25,44 @@ export interface ConfirmOutcome extends RequestOutcome {
   verifiedAt?: number;
 }
 
+export interface AccountView {
+  verifiedAt: number;
+  role: AccountRole;
+  hasPassword: boolean;
+}
+
+export type LoginOutcome =
+  | { ok: true; verifiedAt: number; role: AccountRole }
+  | { ok: false; reason: AuthFailure | VerifyFailure; retryAfterMs?: number };
+
+export type SetPasswordOutcome = { ok: true } | { ok: false; reason: AuthFailure };
+
 export interface Accounts {
   request(address: string, sourceId: string): RequestOutcome;
   confirm(address: string, code: string): ConfirmOutcome;
   verifiedAt(address: string): number | null;
+  view(address: string): AccountView | null;
+  login(address: string, password: string): Promise<LoginOutcome>;
+  matchesPassword(address: string, password: string): Promise<boolean>;
+  setPassword(address: string, password: string): Promise<SetPasswordOutcome>;
+  clearPassword(address: string): boolean;
+  isAdministrator(address: string): boolean;
+  recordAdminAction(actor: string, action: string, target: string): void;
 }
 
 export interface AccountOptions {
   mailer: Mailer;
+  administratorAddresses?: readonly string[];
   now?: () => number;
   newCode?: () => string;
+  hash?: (password: string) => Promise<string>;
+  verify?: (password: string, stored: string) => Promise<boolean>;
 }
 
 const ADDRESS_TRACK = 'address';
 const SOURCE_TRACK = 'source';
+const MEMBER_ROLE: AccountRole = 'member';
+const ADMIN_ROLE: AccountRole = 'admin';
 
 function codeHash(address: string, code: string): Buffer {
   return createHash('sha256').update(`${address}:${code}`).digest();
@@ -45,10 +72,18 @@ function sixDigits(): string {
   return String(randomInt(0, 10 ** VERIFY_CODE_LENGTH)).padStart(VERIFY_CODE_LENGTH, '0');
 }
 
+function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
+  const rows = db.prepare(`select name from pragma_table_info('${table}')`).all() as Array<{ name: string }>;
+  return rows.some((row) => row.name === column);
+}
+
 export function openAccounts(db: DatabaseSync, options: AccountOptions): Accounts {
   const { mailer } = options;
   const now = options.now ?? Date.now;
   const newCode = options.newCode ?? sixDigits;
+  const hash = options.hash ?? hashPassword;
+  const verify = options.verify ?? verifyPassword;
+  const administrators = new Set(options.administratorAddresses ?? []);
 
   db.exec(`create table if not exists account (
              address text primary key,
@@ -67,7 +102,26 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
              key text not null,
              sent_at integer not null
            );
-           create index if not exists send_audit_lookup on send_audit (track, key, sent_at);`);
+           create index if not exists send_audit_lookup on send_audit (track, key, sent_at);
+           create table if not exists login_attempt (
+             address text primary key,
+             failures integer not null,
+             first_at integer not null,
+             last_at integer not null
+           );
+           create table if not exists account_audit (
+             at integer not null,
+             actor text not null,
+             action text not null,
+             target text not null
+           );`);
+
+  if (!hasColumn(db, 'account', 'password_hash')) {
+    db.exec('alter table account add column password_hash text');
+  }
+  if (!hasColumn(db, 'account', 'role')) {
+    db.exec(`alter table account add column role text not null default '${MEMBER_ROLE}'`);
+  }
 
   const readPending = db.prepare('select code_hash, expires_at, attempts from pending_code where address = ?');
   const writePending = db.prepare(`insert into pending_code (address, code_hash, created_at, expires_at, attempts)
@@ -82,9 +136,30 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
   const insertAccount = db.prepare('insert into account (address, created_at) values (?, ?) on conflict(address) do nothing');
   const markVerified = db.prepare('update account set verified_at = ? where address = ?');
   const readVerified = db.prepare('select verified_at from account where address = ?');
+  const readAccount = db.prepare('select verified_at, password_hash, role from account where address = ?');
+  const writePassword = db.prepare('update account set password_hash = ? where address = ?');
+  const dropPassword = db.prepare('update account set password_hash = null where address = ?');
+  const promoteAdmin = db.prepare(`update account set role = ? where address = ?`);
   const insertAudit = db.prepare('insert into send_audit (track, key, sent_at) values (?, ?, ?)');
+  const insertAccountAudit = db.prepare('insert into account_audit (at, actor, action, target) values (?, ?, ?, ?)');
   const lastSent = db.prepare('select max(sent_at) as latest from send_audit where track = ? and key = ?');
   const countSent = db.prepare('select count(*) as total from send_audit where track = ? and key = ? and sent_at > ?');
+  const readAttempt = db.prepare('select failures, first_at from login_attempt where address = ?');
+  const openAttempt = db.prepare(`insert into login_attempt (address, failures, first_at, last_at)
+                                  values (?, 1, ?, ?)
+                                  on conflict(address) do update set
+                                    failures = failures + 1,
+                                    last_at = excluded.last_at`);
+  const resetWindow = db.prepare('delete from login_attempt where address = ?');
+
+  let burnedHash: Promise<string> | null = null;
+
+  function burnHash(): Promise<string> {
+    if (burnedHash === null) {
+      burnedHash = hash('a password that exists only to spend the same time as a real check');
+    }
+    return burnedHash;
+  }
 
   function rejected(reason: VerifyFailure, retryAfterMs: number): RequestOutcome {
     return { ok: false, reason, retryAfterMs };
@@ -103,6 +178,16 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
       }
     }
     return null;
+  }
+
+  function readRow(address: string): { verified_at: number | null; password_hash: string | null; role: string } | undefined {
+    return readAccount.get(address) as
+      | { verified_at: number | null; password_hash: string | null; role: string }
+      | undefined;
+  }
+
+  function lockoutMsLeft(stamp: number, firstAt: number): number {
+    return firstAt + LOGIN_WINDOW_MS - stamp;
   }
 
   return {
@@ -149,12 +234,95 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
       clearPending.run(address);
       const verifiedAt = stamp;
       markVerified.run(verifiedAt, address);
+      if (administrators.has(address)) {
+        promoteAdmin.run(ADMIN_ROLE, address);
+        insertAccountAudit.run(stamp, 'startup', 'grant_admin', address);
+      }
       return { ok: true, verifiedAt };
     },
 
     verifiedAt(address) {
       const row = readVerified.get(address) as { verified_at: number | null } | undefined;
       return row?.verified_at === null || row?.verified_at === undefined ? null : Number(row.verified_at);
+    },
+
+    view(address) {
+      const row = readRow(address);
+      if (row === undefined || row.verified_at === null) {
+        return null;
+      }
+      return {
+        verifiedAt: Number(row.verified_at),
+        role: row.role === ADMIN_ROLE ? ADMIN_ROLE : MEMBER_ROLE,
+        hasPassword: row.password_hash !== null,
+      };
+    },
+
+    async login(address, password) {
+      const stamp = now();
+      const attempt = readAttempt.get(address) as { failures: number; first_at: number } | undefined;
+      if (
+        attempt !== undefined
+        && Number(attempt.failures) >= LOGIN_MAX_FAILURES
+        && stamp - Number(attempt.first_at) < LOGIN_WINDOW_MS
+      ) {
+        return { ok: false, reason: 'rate_limited', retryAfterMs: lockoutMsLeft(stamp, Number(attempt.first_at)) };
+      }
+
+      const row = readRow(address);
+      const stored = row?.password_hash ?? null;
+      const matched = stored !== null && (await verify(password, stored));
+      if (stored === null) {
+        await burnHash();
+      }
+
+      if (!matched || row === undefined || row.verified_at === null) {
+        openAttempt.run(address, stamp, stamp);
+        return { ok: false, reason: 'invalid_credentials' };
+      }
+
+      resetWindow.run(address);
+      return {
+        ok: true,
+        verifiedAt: Number(row.verified_at),
+        role: row.role === ADMIN_ROLE ? ADMIN_ROLE : MEMBER_ROLE,
+      };
+    },
+
+    async matchesPassword(address, password) {
+      const stored = readRow(address)?.password_hash ?? null;
+      if (stored === null) {
+        await burnHash();
+        return false;
+      }
+      return verify(password, stored);
+    },
+
+    async setPassword(address, password) {
+      const row = readRow(address);
+      if (row === undefined || row.verified_at === null) {
+        return { ok: false, reason: 'invalid_credentials' };
+      }
+      const hadPassword = row.password_hash !== null;
+      writePassword.run(await hash(password), address);
+      insertAccountAudit.run(now(), address, hadPassword ? 'password_changed' : 'password_set', address);
+      return { ok: true };
+    },
+
+    clearPassword(address) {
+      const changed = Number(dropPassword.run(address).changes) > 0;
+      if (changed) {
+        resetWindow.run(address);
+      }
+      return changed;
+    },
+
+    isAdministrator(address) {
+      return readRow(address)?.role === ADMIN_ROLE;
+    },
+
+    recordAdminAction(actor, action, target) {
+      insertAccountAudit.run(now(), actor, action, target);
     },
   };
 }

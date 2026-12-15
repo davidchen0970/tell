@@ -11,6 +11,8 @@ export interface Sessions {
   issue(address: string): string;
   resolve(token: string): SessionRecord | null;
   revoke(token: string): void;
+  revokeAll(address: string): number;
+  revokeOthers(address: string, keepToken: string): number;
   count(address: string): number;
 }
 
@@ -42,6 +44,8 @@ export function openSessions(db: DatabaseSync, options: SessionOptions = {}): Se
   const insert = db.prepare('insert into session (token_hash, address, created_at, expires_at) values (?, ?, ?, ?)');
   const lookup = db.prepare('select address, expires_at from session where token_hash = ?');
   const remove = db.prepare('delete from session where token_hash = ?');
+  const removeFor = db.prepare('delete from session where address = ?');
+  const removeOthers = db.prepare('delete from session where address = ? and token_hash <> ?');
   const dropExpired = db.prepare('delete from session where expires_at <= ?');
   const countFor = db.prepare('select count(*) as total from session where address = ?');
   const evictOldest = db.prepare(`delete from session where address = ? and token_hash in (
@@ -78,6 +82,14 @@ export function openSessions(db: DatabaseSync, options: SessionOptions = {}): Se
 
     revoke(token) {
       remove.run(hashOf(token));
+    },
+
+    revokeAll(address) {
+      return Number(removeFor.run(address).changes);
+    },
+
+    revokeOthers(address, keepToken) {
+      return Number(removeOthers.run(address, hashOf(keepToken)).changes);
     },
 
     count(address) {
