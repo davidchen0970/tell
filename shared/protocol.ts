@@ -1,0 +1,156 @@
+export const NAME_MIN_LENGTH = 1;
+export const NAME_MAX_LENGTH = 24;
+export const TEXT_MAX_LENGTH = 1000;
+export const HISTORY_LIMIT = 200;
+export const MAX_RAW_MESSAGE_LENGTH = 8192;
+export const MAX_FRAME_BYTES = 16 * 1024;
+export const HELLO_TIMEOUT_MS = 16_000;
+export const SERVER_PING_INTERVAL_MS = 30_000;
+export const CLIENT_PING_INTERVAL_MS = 25_000;
+export const RECONNECT_BASE_MS = 500;
+export const RECONNECT_CAP_MS = 8_000;
+export const RECONNECT_JITTER_MS = 250;
+export const RATE_LIMIT_WINDOW_MS = 10_000;
+export const RATE_LIMIT_MAX_MESSAGES = 20;
+export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const EPOCH_PATTERN = /^[A-Za-z0-9]{8}$/;
+
+export type Epoch = string;
+export type MemberId = string;
+export type EntryId = string;
+export type TempId = string;
+export type ClientMsgId = string;
+
+export type HistoryMode = 'full' | 'delta';
+
+export type SystemKind = 'joined' | 'left' | 'notice';
+
+export type RejectCode =
+  | 'invalid_json'
+  | 'invalid_type'
+  | 'invalid_temp_id'
+  | 'invalid_name'
+  | 'invalid_text'
+  | 'text_too_long'
+  | 'payload_too_large'
+  | 'not_identified'
+  | 'rate_limited'
+  | 'server_closing';
+
+export interface Member {
+  id: MemberId;
+  name: string;
+  joinedAt: number;
+}
+
+export interface SelfIdentity {
+  id: MemberId;
+  tempId: TempId;
+  name: string;
+}
+
+export interface ChatEntry {
+  id: EntryId;
+  senderId: MemberId;
+  senderName: string;
+  text: string;
+  sentAt: number;
+  clientMsgId?: ClientMsgId;
+}
+
+export interface SystemEntry {
+  id: EntryId;
+  kind: SystemKind;
+  text: string;
+  sentAt: number;
+}
+
+export interface HelloMessage {
+  type: 'hello';
+  tempId: TempId;
+  name: string;
+  knownEpoch?: Epoch;
+  knownSeq?: number;
+}
+
+export interface ChatSend {
+  type: 'chat';
+  clientMsgId: ClientMsgId;
+  text: string;
+}
+
+export interface PingMessage {
+  type: 'ping';
+  sentAt: number;
+}
+
+export type ClientMessage = HelloMessage | ChatSend | PingMessage;
+
+export type ServerMessage =
+  | {
+      type: 'welcome';
+      epoch: Epoch;
+      self: SelfIdentity;
+      members: Member[];
+      historyMode: HistoryMode;
+      history: ChatEntry[];
+      serverTime: number;
+    }
+  | { type: 'chat'; entry: ChatEntry }
+  | { type: 'system'; entry: SystemEntry }
+  | { type: 'members'; members: Member[] }
+  | {
+      type: 'error';
+      code: RejectCode;
+      message: string;
+      clientMsgId?: ClientMsgId;
+    }
+  | { type: 'pong'; serverTime: number };
+
+export type ClientMessageType = ClientMessage['type'];
+export type ServerMessageType = ServerMessage['type'];
+
+const EPOCH_SEPARATOR = '.';
+
+export function composeEntryId(epoch: Epoch, seq: number): EntryId {
+  return `${epoch}${EPOCH_SEPARATOR}${seq}`;
+}
+
+export function splitEntryId(id: EntryId): { epoch: Epoch; seq: number } | null {
+  const at = id.indexOf(EPOCH_SEPARATOR);
+  if (at <= 0) {
+    return null;
+  }
+  const epoch = id.slice(0, at);
+  const seq = Number(id.slice(at + EPOCH_SEPARATOR.length));
+  if (!Number.isSafeInteger(seq) || seq < 0) {
+    return null;
+  }
+  return { epoch, seq };
+}
+
+export function seqOf(id: EntryId): number {
+  return splitEntryId(id)?.seq ?? -1;
+}
+
+export function epochOf(id: EntryId): Epoch | null {
+  return splitEntryId(id)?.epoch ?? null;
+}
+
+export function isSameEpoch(a: EntryId, b: EntryId): boolean {
+  const left = epochOf(a);
+  return left !== null && left === epochOf(b);
+}
+
+export const REJECT_LABEL: Record<RejectCode, string> = {
+  invalid_json: '收到的資料無法解析',
+  invalid_type: '不支援的訊息種類',
+  invalid_temp_id: '身分識別碼不合法',
+  invalid_name: '名稱不合法',
+  invalid_text: '訊息內容是空的',
+  text_too_long: `訊息超過 ${TEXT_MAX_LENGTH} 字元上限`,
+  payload_too_large: '訊息整體過大',
+  not_identified: '尚未完成註冊',
+  rate_limited: '送出太快，請稍後再試',
+  server_closing: '伺服器即將關閉',
+};
