@@ -15,10 +15,10 @@ hand-copied number cannot update itself after the next change, and
 
 | Item | Value |
 | :--- | :--- |
-| Unit tests | 186 cases, 32 suites, 0 failed |
+| Unit tests | 189 cases, 33 suites, 0 failed |
 | End-to-end tests | 21 cases, 5 suites, 0 failed |
-| Product code | 2761 lines |
-| Test code | 3113 lines |
+| Product code | 2768 lines |
+| Test code | 3150 lines |
 | Production dependencies | 3 packages |
 | Development dependencies | 11 packages |
 | Minimum Node version | 24.0.0 |

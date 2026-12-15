@@ -7,6 +7,12 @@ export const MAX_FRAME_BYTES = 16 * 1024;
 export const WS_PATH = '/ws';
 export const DEV_HOST = '127.0.0.1';
 export const DEV_PORT = 5173;
+export const DEV_SAME_MACHINE_ORIGINS = [
+  `http://localhost:${String(DEV_PORT)}`,
+  `https://localhost:${String(DEV_PORT)}`,
+  `http://127.0.0.1:${String(DEV_PORT)}`,
+  `https://127.0.0.1:${String(DEV_PORT)}`,
+];
 export const VERIFY_PATH_PREFIX = '/verify';
 export const VERIFY_REQUEST_PATH = '/verify/request';
 export const VERIFY_CONFIRM_PATH = '/verify/confirm';

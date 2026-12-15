@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DEV_HOST, DEV_PORT, VERIFY_PATH_PREFIX, WS_PATH } from '../shared/protocol';
+import {
+  DEV_HOST,
+  DEV_PORT,
+  DEV_SAME_MACHINE_ORIGINS,
+  VERIFY_PATH_PREFIX,
+  WS_PATH,
+} from '../shared/protocol';
 import { codespaceHosts, devProxy, devServerOf, httpTargetOf } from '../vite.config';
 
 describe('development proxy wiring', () => {
@@ -88,5 +94,23 @@ describe('dev server bind address', () => {
     const server = devServerOf({});
     assert.equal(server.host, DEV_HOST);
     assert.equal(server.port, DEV_PORT);
+  });
+});
+
+describe('same-machine origins trusted by default', () => {
+  it('https is trusted beside http, because the editor forwards a port over https too', () => {
+    assert.ok(DEV_SAME_MACHINE_ORIGINS.includes(`https://localhost:${String(DEV_PORT)}`));
+    assert.ok(DEV_SAME_MACHINE_ORIGINS.includes(`http://localhost:${String(DEV_PORT)}`));
+  });
+
+  it('both spellings are listed, because a browser keeps their cookie stores apart', () => {
+    assert.ok(DEV_SAME_MACHINE_ORIGINS.includes(`https://127.0.0.1:${String(DEV_PORT)}`));
+    assert.ok(DEV_SAME_MACHINE_ORIGINS.includes(`http://127.0.0.1:${String(DEV_PORT)}`));
+  });
+
+  it('no origin in the set names a machine other than this one', () => {
+    for (const origin of DEV_SAME_MACHINE_ORIGINS) {
+      assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1):\d+$/);
+    }
   });
 });

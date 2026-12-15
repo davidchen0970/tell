@@ -6,6 +6,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
 import {
+  DEV_SAME_MACHINE_ORIGINS,
   MAX_FRAME_BYTES,
   MAX_HTTP_BODY_BYTES,
   SESSION_TTL_MS,
@@ -29,7 +30,7 @@ const FORCE_EXIT_DELAY_MS = 5_000;
 
 const DEFAULT_PORT = 4000;
 const IN_MEMORY_LABEL = ':memory:';
-const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+const DEFAULT_ALLOWED_ORIGINS = DEV_SAME_MACHINE_ORIGINS;
 
 function readPort(): number {
   const raw = Number(process.env.PORT ?? DEFAULT_PORT);
