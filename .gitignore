@@ -1,0 +1,20 @@
+# 相依
+node_modules/
+
+# 建置產物
+dist/
+dist-ssr/
+*.tsbuildinfo
+.vite/
+
+# 環境變數（含 .local 覆寫）
+.env
+.env.*.local
+
+# 執行期與編輯器
+server/data/
+*.log
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
