@@ -93,7 +93,7 @@ const TRANSCRIBED = [
   },
 ];
 
-const COMMIT_HASH = /(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])/gu;
+const COMMIT_HASH = /(?<![0-9a-zA-Z])(?<!Max-Age=)[0-9a-f]{7,40}(?![0-9a-zA-Z])/gu;
 
 const DUMP_FILE = /^(log|dump|scratch|notes|tmp|out).*\.(txt|jsonl|log)$/iu;
 
@@ -265,7 +265,9 @@ function scanLines(lines, path) {
       report(lineNumber, 'possible simplified glyph?', match[0], SUSPECT_WHY, suspects);
     }
 
-    if (isEnglishDoc(path)) {
+    const isFence = /^\s*(?:`{3,}|~{3,})/.test(line);
+
+    if (isEnglishDoc(path) && !isFence) {
       const prose = line.replace(/`[^`]*`/g, '');
       for (const entry of GLOSSARY_EN) {
         for (const match of prose.matchAll(entry.bad)) {
