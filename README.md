@@ -62,7 +62,7 @@ npm run build       # 前端打包
 當成規格讀的東西：6 份文件、產品自己的輸出文案，以及測試裡的資料（成員名稱、訊息內容、要解析
 的日誌樣式）。界線怎麼畫的規矩在 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
 
-逐步操作（啟動、停損、驗證碼怎麼拿、瀏覽器側暫時的辦法）在
+逐步操作（啟動、停損、驗證碼怎麼拿、瀏覽器側暫時的辦法、在 Codespaces 裡跑）在
 [docs/TUTORIAL.md](docs/TUTORIAL.md)。
 
 端到端測試裡有一條走 Vite 代理（同一條 `WS_PATH`）。它需要 Vite 在場，所以開發
@@ -137,7 +137,7 @@ scripts/         維護用檢查
 | `docs/DECISIONS.md` | 為什麼這樣做，含刻意不做的事與已知限制 |
 | `docs/PROTOCOL.md` | 線協議的欄位語意 |
 | `docs/CONTRIBUTING.md` | 怎麼寫：提交訊息、雙份文件、翻譯忠實度 |
-| `docs/TUTORIAL.md` | 怎麼動手：啟動、停下來、排錯、手動走完帳號驗證 |
+| `docs/TUTORIAL.md` | 怎麼動手：啟動、停下來、排錯、手動走完帳號驗證、Codespaces |
 
 分界的判準是時效：會因為「又完成了一件事」而需要修改的內容，不寫進不會過期的
 文件。所以同 1 條資訊只有 1 個落點，其他地方給連結不重複內容。

@@ -259,7 +259,67 @@ told apart, or that case spends its life supplying false reassurance.
 | Verified, but the room does not react | which site the cookie is on, did you reload | the site does not match, or the connection was opened before verification |
 | Editing `.env` does nothing | was the process restarted | settings are read once, at start |
 
-## 7. Facts this page deliberately does not repeat
+## 7. Running it in GitHub Codespaces
+
+### Creating one
+
+On the repository page use `Code` -> `Codespaces` -> `New codespace`. It has to be a real
+codespace (it needs compute and port forwarding); the browser-only editor is not enough. The
+container ships Node 24, and the dependencies are installed by the time it is created.
+
+### What the container already did
+
+* It uses a Node 24 image, because `node:sqlite` is the minimum (see section 1).
+* It ran `npm ci`.
+* It writes 1 `.env`, and only when both conditions hold: this really is a codespace, and `.env`
+  did not exist before. What goes in is this codespace's public origin, plus a `Secure` marker on
+  the credential; the meaning of each variable stays in the configuration section of
+  [README](../README.en.md) and is not repeated here.
+* An existing `.env` is never overwritten, so anything you added there is safe. Outside a
+  codespace the step does nothing at all, so local behaviour is exactly what it was.
+
+### Starting and which address to open
+
+Run `npm run dev` in the terminal inside the container, copy the address on the 5173 row of the
+PORTS panel, and open it in a browser. 4000 deliberately does not open a preview: the client only
+ever connects to `/ws` on the same site, so a preview of 4000 shows you the server's own paths and
+tells you nothing about operating the room.
+
+The origin list the server prints should be the address you just copied, starting with https. If it
+prints the 2 local defaults instead, `.env` did not take effect - the usual reasons are that `.env`
+already existed, or that the remote environment is not Codespaces.
+
+### The 2 messages that will block you
+
+| Message | What it means | How to check |
+| :--- | :--- | :--- |
+| `Blocked request. This host ("...") is not allowed.` | the client's host guard does not know this public address | does the port in the `.env` line match the port in the URL bar |
+| The page stays on "connecting" while the server is clearly running | the origin allowlist refused the real-time connection | compare the origins in the server's startup banner with the preview URL |
+
+### 4 things that differ inside a codespace
+
+* The preview URL is https, so the generated settings mark the credential `Secure`. If you change
+  that port's protocol to http, the credential stops travelling with requests and section 4's
+  manual cookie looks like it does nothing.
+* In section 4 the site you add the cookie on is `<codespace name>-5173.<forwarding domain>`, not
+  `127.0.0.1` and not `localhost`.
+* A forwarded port is private by default: only a browser carrying your own GitHub identity gets
+  through. Testing with another person means making that port public or organization-visible, which
+  also means anyone who knows the URL can enter the room.
+* `server/data/tell.db` lives on the container disk, so it survives stopping and restarting the
+  codespace. Deleting the codespace deletes it with everything else, so download the file first if
+  you want the record.
+
+### What this section measured and what it did not
+
+There is no real codespace on this machine, so the line has to be drawn honestly. Measured: the
+client allows this codespace's host and answers 200, another host gets 403 with the message above;
+the origin allowlist answers 202 for this codespace's origin and 403 for someone else's; a
+real-time connection through the development proxy was completed once. Not done: pressing the
+preview URL inside your codespace. That is the last step for you to confirm on the first start, and
+the table above is what tells you which link failed.
+
+## 8. Facts this page deliberately does not repeat
 
 One fact keeps exactly one home, so this page does not carry: the list of configurable
 environment variables (the configuration section of [README](../README.en.md)), the limit values
