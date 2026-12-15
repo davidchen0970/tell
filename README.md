@@ -74,6 +74,21 @@ Node 原生的 `--env-file-if-exists` 載入：
 它的唯一來源是 `shared/protocol.ts` 的 `WS_PATH`，`tests/config.test.ts` 斷言代理
 用的就是這一個值。
 
+## 提交慣例
+
+commit 訊息一律英文、全 ASCII，標題寫 `<型別>: <敘述>`，正文寫為什麼與被否決的路。
+把規則定成「不得含非 ASCII」而不是「盡量用英文」，是因為後者每次都要判斷，而判斷會
+在趕的時候失靈。本地掛鉤啟用 1 次就好：
+
+```bash
+npm run setup:hooks
+```
+
+文件採中英雙份：中文檔是權威來源，`*.en.md` 是衍生版，對應與指紋記在
+`scripts/translations.json`。改了中文而忘了補譯會被 `npm run check:docs` 擋下，不會
+等到某個英文讀者讀到幾週前的版本才發現。完整規則在
+[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
+
 ## 結構
 
 ```
@@ -100,6 +115,7 @@ scripts/         維護用檢查
 | `docs/ROADMAP.md` | 下一步，以及動碼之前要先拍板的協議決策 |
 | `docs/DECISIONS.md` | 為什麼這樣做，含刻意不做的事與已知限制 |
 | `docs/PROTOCOL.md` | 線協議的欄位語意 |
+| `docs/CONTRIBUTING.md` | 怎麼寫：提交訊息、雙份文件、翻譯忠實度 |
 
 分界的判準是時效：會因為「又完成了一件事」而需要修改的內容，不寫進不會過期的
 文件。所以同 1 條資訊只有 1 個落點，其他地方給連結不重複內容。
