@@ -8,7 +8,7 @@
   },
   "README.en.md": {
    "來源": "README.md",
-   "指紋": "6e6b4b56c265939d"
+   "指紋": "58710f41a34b3009"
   },
   "docs/PROTOCOL.en.md": {
    "來源": "docs/PROTOCOL.md",
@@ -16,11 +16,15 @@
   },
   "docs/DECISIONS.en.md": {
    "來源": "docs/DECISIONS.md",
-   "指紋": "85ef9b94425f93df"
+   "指紋": "fab0b9c31ab671f2"
   },
   "docs/ROADMAP.en.md": {
    "來源": "docs/ROADMAP.md",
    "指紋": "fe93adcdc1cd3207"
+  },
+  "docs/TUTORIAL.en.md": {
+   "來源": "docs/TUTORIAL.md",
+   "指紋": "9d8d1b350d15a5e8"
   }
  }
 }

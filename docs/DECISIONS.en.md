@@ -247,7 +247,7 @@ tell which of the two is true.
 The language boundary follows who reads a thing, not who wrote it. Anything read top to
 bottom in a terminal or a CI log is English: commit messages, the CI configuration, what the
 checkers say in their own voice, and test titles. Anything read as a specification or as
-product content stays Traditional Chinese: the 5 product documents, the product's own output
+product content stays Traditional Chinese: the 6 product documents, the product's own output
 (the join announcement, the rejection labels), and the data inside tests (member names,
 message texts, the log patterns a test parses).
 

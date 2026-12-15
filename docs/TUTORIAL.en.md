@@ -1,0 +1,268 @@
+# Manual operation walkthrough
+
+This page is only about operating the thing: how to bring the development environment up, how
+to see the room rules with your own eyes, and how to walk through account verification by hand
+while the interface has no control for it. Protocol details are in [PROTOCOL](PROTOCOL.en.md),
+reasoning in [DECISIONS](DECISIONS.en.md), current numbers in [STATUS](STATUS.en.md). Starting,
+stopping and the errors you will hit are here.
+
+## 1. Starting the development environment
+
+### What you need
+
+* Node 24 or newer: `node -v` must report 24 or above, because history and credentials live in
+  SQLite through the built-in `node:sqlite`.
+* Dependencies: `npm ci` (use it while `package-lock.json` exists, so the result is reproducible).
+* No `.env` is required. A missing settings file does not fail startup; every value has a
+  working default.
+
+### Starting
+
+```bash
+npm run dev
+```
+
+That brings up 2 processes in one terminal: the client development server on 5173 and the
+real-time server on 4000. To keep the two outputs apart, open 2 terminals and run
+`npm run dev:web` in one and `npm run dev:server` in the other - section 4 reads a verification
+code out of the server output, so splitting them is the more comfortable way to work.
+
+### How to tell it actually came up
+
+The server prints 3 lines, the first of which names the address it bound to. Those lines are
+product text and therefore Chinese; the literal copy is in the Chinese version of this page:
+
+```
+[ws] <the line naming the bind address>  http://127.0.0.1:4000/ws
+[ws] <the line naming the epoch and the origin allowlist>
+[ws] <the line naming where history is stored>
+```
+
+The client side prints `VITE v8.4.3  ready in ...` and one line `Local:
+http://127.0.0.1:5173/`. The address it prints is the value of the `DEV_HOST` and `DEV_PORT`
+constants, not a guess: the bind address, the development proxy and the tests all read the same
+pair of constants, so the printed address and the reachable address are always the same one.
+
+Both http://127.0.0.1:5173/ and http://localhost:5173/ open the same room. Those 2 spellings are
+2 different sites to a browser, and cookies do not cross between them - section 4 uses that fact.
+
+For a machine to read the same thing:
+
+```bash
+curl -s http://127.0.0.1:4000/health
+```
+
+```json
+{"ok":true,"epoch":"<8 character token>","members":0,"connections":0,"historySize":0}
+```
+
+`members` counts people, `connections` counts connections, and those are different things: 2
+tabs of one account are 2 connections and 1 member. `/health` exists on 4000 only, the proxy
+does not forward it, so asking 5173 for it returns the page HTML rather than JSON - that path
+belongs to the client development server and nothing is broken.
+
+### Stopping
+
+`Ctrl-C` once is enough: the runner that starts both tears the other one down when either
+receives the signal. The real-time server tells every client before it closes, so the browser
+shows "server closing" instead of a silent drop.
+
+## 2. The 3 things that block a start
+
+### 1. The port is already taken
+
+Starting the server a 2nd time prints:
+
+```
+Error: listen EADDRINUSE: address already in use 127.0.0.1:4000
+```
+
+Find out what holds it before deciding which one to keep:
+
+```bash
+ss -ltnp | grep -E ':4000|:5173'
+pgrep -af 'tsx watch|vite'
+```
+
+To move, set `PORT=4321` in `.env` or in the environment; the development proxy target follows
+automatically and there is no 2nd place to edit. Do not kill processes with a wide `pkill -f`
+pattern: that pattern also matches the command line you are typing, and it has been measured
+taking its own shell down.
+
+### 2. A second client development server for the same project
+
+The client development server holds a project lock, so a 2nd one refuses to start instead of
+quietly moving to another port:
+
+```
+Error: Found another Vite dev process for this project at http://127.0.0.1:5173/ (PID 123456).
+Pass --bypass-lock to bypass this check.
+```
+
+That is the design, not a fault. Use the one already running, or stop it and start again.
+`--bypass-lock` is for the one occasion where you genuinely need to know whether two can run.
+
+### 3. You edited .env and nothing changed
+
+Settings are read once, at start (`--env-file-if-exists`), so the process has to be restarted.
+The `EADDRINUSE` above is the same family: it can mean you believed you changed the port while
+that process was still using the old value.
+
+## 3. Seeing the room rules for yourself
+
+### A repeated name gains a suffix
+
+Open 2 tabs with the same name and the 2nd gets a suffixed name while the first is untouched.
+The suffix exists because a name is only for display - rejecting it would keep the 2nd person
+out of the room entirely.
+
+### Joins and leaves go to everybody else
+
+You never see your own join announcement, but the others do; closing one tab shows the others
+"so-and-so left the room". While nobody has verified, 2 tabs of one person are 2 members - section
+4 shows what changes after verification.
+
+### Restarting the server does not wipe history
+
+History and sequence numbers live in SQLite. After a server restart, reloading the browser
+should replay only what you missed rather than repainting everything, and `historySize` in
+`/health` does not return to zero. To see the difference from a clean slate, `rm -f
+server/data/tell.db` and restart - that file is development data and is always safe to drop.
+
+## 4. Walking through account verification by hand
+
+The interface has no verification control at all, so this is done from a terminal. The steps
+below exercise the 4 endpoints, the life of a verification code, the rate limit, and what looks
+different in the room once an identity is verified.
+
+### The 4 endpoints
+
+| Endpoint | Method | On success |
+| :--- | :--- | :--- |
+| `/verify/request` | `POST` | `202` with an empty body, whether or not this address asked before |
+| `/verify/confirm` | `POST` | `200 {"verified":true}`, plus 1 `Set-Cookie` handing out a credential |
+| `/verify/session` | `GET` | `200 {"verified":true}` or `{"verified":false}` |
+| `/verify/session` | `DELETE` | `204`, and the credential expires |
+
+The details of the address and the code (lengths, lifetime, the shape of a failure) are in
+[PROTOCOL](PROTOCOL.en.md).
+
+### Step by step
+
+These 4 commands assume the server on 4000 and the address `you@example.com`; `-c` and `-b` let
+curl keep the cookie file.
+
+1. Ask for a code:
+
+   ```bash
+   curl -is -X POST http://127.0.0.1:4000/verify/request \
+     -d '{"address":"you@example.com"}' | head -1
+   ```
+
+   Expect `HTTP/1.1 202 Accepted`. The code is not sent over the network: it is printed in the
+   server's own output, on a line labelled as development output. If you redirected that output
+   to a file, this reads the code back out without depending on the wording of that line:
+
+   ```bash
+   npm run dev:server > /tmp/tell-dev-server.log 2>&1 &
+   grep '\[mail\]' /tmp/tell-dev-server.log | tail -1 | grep -oE '[0-9]{6}$'
+   ```
+
+2. Confirm the code and collect the credential (replace `123456` with the 6 digits from step 1):
+
+   ```bash
+   curl -is -c /tmp/tell-cookies.txt -X POST http://127.0.0.1:4000/verify/confirm \
+     -d '{"address":"you@example.com","code":"123456"}' | grep -iE '^HTTP|set-cookie'
+   ```
+
+   You get `200` and one `set-cookie: tell.session=...; Max-Age=2592000; HttpOnly;
+   SameSite=Strict; Path=/` line. `HttpOnly` means client code cannot read it, and
+   `Max-Age=2592000` is 30 days.
+
+3. Ask about the current state, then try the same code a 2nd time:
+
+   ```bash
+   curl -s -b /tmp/tell-cookies.txt http://127.0.0.1:4000/verify/session
+   curl -s -X POST http://127.0.0.1:4000/verify/confirm \
+     -d '{"address":"you@example.com","code":"123456"}'
+   ```
+
+   The first answers `{"verified":true}`; the second answers
+   `403 {"verified":false,"reason":"invalid_code"}`, because a code is spent once used.
+
+4. Sign out:
+
+   ```bash
+   curl -is -b /tmp/tell-cookies.txt -X DELETE http://127.0.0.1:4000/verify/session \
+     | grep -iE '^HTTP|set-cookie'
+   ```
+
+   `204`, and the same `set-cookie` line now says `Max-Age=0`. `GET /verify/session` afterwards
+   returns `{"verified":false}`.
+
+### The 3 rules you will hit in person
+
+* **A 2nd request within 60 seconds answers 429**, and the body carries `retryAfterMs`. That is
+  how long to wait, not a suggestion.
+* **A bad shape and a missing permission are different answers**: an invalid address is
+  `400 invalid_request`, an origin outside the allowlist is `403`, and only the limiter is `429`.
+  None of the three answers whether an address exists.
+* **A code lives 10 minutes, is spent on use, and asking again invalidates the older one.** So
+  the usual reason step 2 fails is that you requested again and the one in your hand is already
+  void, not that you mistyped it.
+
+### Getting the browser to carry the credential into the room
+
+The credential is meant for a browser, but there is no button yet, so today you put it into the
+browser's cookie store by hand:
+
+1. Take the `tell.session` value from step 2.
+2. Open http://127.0.0.1:5173/ and, in the storage panel of the browser's developer tools, add a
+   cookie named `tell.session` with that value **on the site you are browsing** - `127.0.0.1` and
+   `localhost` are 2 separate jars, and putting it on the wrong one is the same as not putting it
+   anywhere.
+3. Reload, then open a 2nd tab and reload it too.
+
+What you should see (this was measured, not predicted): the 2 tabs of one account are one entry
+in the presence list, that entry carries `verified: true`, and an unverified member has no such
+field at all. Closing one of the two tabs announces nothing; closing the last one announces the
+leave. The presence list shows neither your address nor any account identifier that could be
+tracked across name changes.
+
+This is a stopgap, not an interface design. When the control exists, this section should be
+deleted (see section 2 of [ROADMAP](ROADMAP.en.md)).
+
+## 5. What to run before committing
+
+| Command | What it does |
+| :--- | :--- |
+| `npm run typecheck` | type checking over all source, strict |
+| `npm test` | unit tests, no ports opened, finishes in seconds |
+| `npm run test:e2e` | end-to-end tests, each suite spawns its own server |
+| `npm run check` | text rules, Chinese/English document sync, stale state numbers |
+| `npm run status` | regenerates the state numbers (never edit that block by hand) |
+| `npm run build` | bundles, and type checks on the way |
+
+One end-to-end case goes through the client development proxy, so it only runs when that server
+is present and otherwise reports **skipped** rather than passed. Skipped and passed have to be
+told apart, or that case spends its life supplying false reassurance.
+
+## 6. When something is wrong, in this order
+
+| Symptom | Check first | Most of the time it means |
+| :--- | :--- | :--- |
+| The page stays on "connecting" | does `curl -s http://127.0.0.1:4000/health` answer | the server is not up, or it bound an address the proxy is not aiming at |
+| `EADDRINUSE` | `ss -ltnp \| grep 4000` | a server is already running; stop it or move port |
+| Startup refused by a project lock | the PID in the message | another client development server owns this project |
+| Requests keep answering `429` | `retryAfterMs` in the body | the limiter, not a defect |
+| Verification keeps answering `invalid_code` | did you request again, did 10 minutes pass | the code in your hand is already void |
+| Verified, but the room does not react | which site the cookie is on, did you reload | the site does not match, or the connection was opened before verification |
+| Editing `.env` does nothing | was the process restarted | settings are read once, at start |
+
+## 7. Facts this page deliberately does not repeat
+
+One fact keeps exactly one home, so this page does not carry: the list of configurable
+environment variables (the configuration section of [README](../README.en.md)), the limit values
+([PROTOCOL](PROTOCOL.en.md)), the test counts and coverage ([STATUS](STATUS.en.md), generated by
+a command - transcribing them once creates a 2nd truth that goes stale), and the reasoning behind
+each choice ([DECISIONS](DECISIONS.en.md)).

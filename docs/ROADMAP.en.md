@@ -121,3 +121,8 @@ Ordered by "leaving this out makes the 2 sections above harder":
    that prints the code to stdout, and asking for another transport refuses to start rather
    than pretending. Wiring a provider is its own piece of work: credentials, retries, and
    what "failed" means once the code is already stored.
+10. **The checker rules have no regression tests.** The 4 scripts are validated by hand
+   today: plant 1 landmine, watch it report, clean it up, watch it go quiet. That is how
+   the 2 false positives fixed this round were confirmed as well. Making it repeatable
+   needs the checkers to accept a target file first; until then a test could only scan the
+   whole repository, and its result would drift with the content.

@@ -71,9 +71,12 @@ numbers live in [docs/STATUS.en.md](docs/STATUS.en.md) and are produced by
 What the checkers say, the CI configuration and the test titles are all English, so a CI log
 is ASCII end to end, and a Chinese term that a checker catches is printed as an escaped code
 point. To read the original, put `TELL_TEXT_UNICODE=1` in the environment and run the same
-command again. Chinese is kept for what is read as a specification: the 5 documents, the
+command again. Chinese is kept for what is read as a specification: the 6 documents, the
 product's own wording, and the data inside tests (member names, message texts, the log patterns
 a test parses). How that line was drawn is in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+
+Step-by-step operation - starting, stopping, reading the code out of the log, and the
+browser-side stopgap - is in [docs/TUTORIAL.md](docs/TUTORIAL.md).
 
 One of the end-to-end cases goes through the Vite proxy (the same `WS_PATH`). It
 needs Vite to be present, so when the development server is not running it reports
@@ -160,6 +163,7 @@ presses send and gets rejected while both sides believe they are right.
 | `docs/DECISIONS.md` | why it is done this way, including what is deliberately not done and the known limits |
 | `docs/PROTOCOL.md` | the field semantics of the wire protocol |
 | `docs/CONTRIBUTING.md` | how to write here: commit messages, paired-language documents, translation fidelity |
+| `docs/TUTORIAL.md` | how to operate it: starting, stopping, troubleshooting, verification by hand |
 
 The criterion for the boundary is shelf life: content that would need editing because
 "one more thing got finished" does not go into a document that does not expire. So the
