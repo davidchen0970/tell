@@ -1,0 +1,341 @@
+import { WebSocket } from 'ws';
+import {
+  HELLO_TIMEOUT_MS,
+  NAME_MAX_LENGTH,
+  RATE_LIMIT_MAX_MESSAGES,
+  RATE_LIMIT_WINDOW_MS,
+  REJECT_LABEL,
+} from '../shared/protocol';
+import type {
+  ChatEntry,
+  ChatSend,
+  Epoch,
+  HelloMessage,
+  Member,
+  RejectCode,
+  ServerMessage,
+  SystemEntry,
+  SystemKind,
+} from '../shared/protocol';
+import { countChars, parseClientMessage, truncateChars } from '../shared/validate';
+import type { ParseFailure } from '../shared/validate';
+import { createHistory } from './history';
+import type { History, HistoryWindow } from './history';
+
+export const CLOSE_GOING_AWAY = 1001;
+export const CLOSE_POLICY_VIOLATION = 1008;
+
+const NAME_COLLISION_LIMIT = 50;
+
+export interface SocketLike {
+  readonly readyState: number;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  terminate(): void;
+  ping(): void;
+}
+
+export interface HubClient {
+  socket: SocketLike;
+  isAlive: boolean;
+  identified: boolean;
+  member: Member | null;
+  sentStamps: number[];
+}
+
+export interface Hub {
+  readonly epoch: Epoch;
+  readonly history: History;
+  add(socket: SocketLike): HubClient;
+  ingest(client: HubClient, raw: string): void;
+  markAlive(client: HubClient): void;
+  sweep(): void;
+  drop(client: HubClient): void;
+  shutdown(): void;
+  members(): Member[];
+  onlineCount(): number;
+}
+
+export interface HubOptions {
+  epoch: Epoch;
+  now?: () => number;
+  schedule?: (callback: () => void, ms: number) => () => void;
+}
+
+function identityOf(client: HubClient): Member | null {
+  return client.identified ? client.member : null;
+}
+
+export function createHub(options: HubOptions): Hub {
+  const { epoch } = options;
+  const now = options.now ?? Date.now;
+  const schedule =
+    options.schedule ??
+    ((callback, ms) => {
+      const timer = setTimeout(callback, ms);
+      timer.unref();
+      return () => clearTimeout(timer);
+    });
+
+  const clients = new Map<SocketLike, HubClient>();
+  const helloTimers = new Map<SocketLike, () => void>();
+  const history = createHistory(epoch);
+  let issuedMembers = 0;
+
+  function send(client: HubClient, message: ServerMessage): void {
+    deliver(client, JSON.stringify(message));
+  }
+
+  function deliver(client: HubClient, payload: string): void {
+    if (client.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    try {
+      client.socket.send(payload);
+    } catch {
+      client.isAlive = false;
+    }
+  }
+
+  function broadcast(message: ServerMessage, except?: HubClient): void {
+    const payload = JSON.stringify(message);
+    for (const client of clients.values()) {
+      if (client.identified && client !== except) {
+        deliver(client, payload);
+      }
+    }
+  }
+
+  function reject(client: HubClient, failure: ParseFailure): void {
+    const message: ServerMessage =
+      failure.clientMsgId === undefined
+        ? { type: 'error', code: failure.code, message: failure.message }
+        : { type: 'error', code: failure.code, message: failure.message, clientMsgId: failure.clientMsgId };
+    send(client, message);
+  }
+
+  function rejectCode(client: HubClient, code: RejectCode): void {
+    reject(client, { code, message: REJECT_LABEL[code] });
+  }
+
+  function members(): Member[] {
+    const list: Member[] = [];
+    for (const client of clients.values()) {
+      const member = identityOf(client);
+      if (member !== null) {
+        list.push(member);
+      }
+    }
+    return list.sort((a, b) => a.joinedAt - b.joinedAt);
+  }
+
+  function closeWith(client: HubClient, code: number, reason: string): void {
+    try {
+      client.socket.close(code, reason);
+    } catch {
+      client.socket.terminate();
+    }
+  }
+
+  function resolveName(candidate: string): string {
+    const taken = new Set(members().map((member) => member.name));
+    if (!taken.has(candidate)) {
+      return candidate;
+    }
+    for (let attempt = 2; attempt <= NAME_COLLISION_LIMIT; attempt += 1) {
+      const suffix = ` (${attempt})`;
+      const candidateName = `${truncateChars(candidate, NAME_MAX_LENGTH - countChars(suffix))}${suffix}`;
+      if (!taken.has(candidateName)) {
+        return candidateName;
+      }
+    }
+    return `${truncateChars(candidate, NAME_MAX_LENGTH - 5)}#${String(now() % 1000)}`;
+  }
+
+  function windowFor(message: HelloMessage): HistoryWindow {
+    if (message.knownEpoch === epoch && message.knownSeq !== undefined) {
+      return history.recover(message.knownSeq);
+    }
+    return { mode: 'full', entries: history.recent() };
+  }
+
+  function announce(kind: SystemKind, text: string, except: HubClient): void {
+    const entry: SystemEntry = { id: history.nextId(), kind, text, sentAt: now() };
+    broadcast({ type: 'system', entry }, except);
+    broadcast({ type: 'members', members: members() }, except);
+  }
+
+  function applyHello(client: HubClient, message: HelloMessage): void {
+    const helloTimer = helloTimers.get(client.socket);
+    if (helloTimer) {
+      helloTimer();
+      helloTimers.delete(client.socket);
+    }
+    if (client.identified) {
+      rejectCode(client, 'invalid_type');
+      return;
+    }
+
+    issuedMembers += 1;
+    const member: Member = {
+      id: `m${String(issuedMembers)}`,
+      name: resolveName(message.name),
+      joinedAt: now(),
+    };
+    client.member = member;
+    client.identified = true;
+
+    const window = windowFor(message);
+    send(client, {
+      type: 'welcome',
+      epoch,
+      self: { id: member.id, tempId: message.tempId, name: member.name },
+      members: members(),
+      historyMode: window.mode,
+      history: window.entries,
+      serverTime: now(),
+    });
+    announce('joined', `${member.name} 進入了房間`, client);
+  }
+
+  function allowSend(client: HubClient): boolean {
+    const cutoff = now() - RATE_LIMIT_WINDOW_MS;
+    client.sentStamps = client.sentStamps.filter((stamp) => stamp > cutoff);
+    if (client.sentStamps.length >= RATE_LIMIT_MAX_MESSAGES) {
+      return false;
+    }
+    client.sentStamps.push(now());
+    return true;
+  }
+
+  function applyChat(client: HubClient, message: ChatSend): void {
+    const member = identityOf(client);
+    if (member === null) {
+      rejectCode(client, 'not_identified');
+      return;
+    }
+    if (!allowSend(client)) {
+      reject(client, {
+        code: 'rate_limited',
+        message: REJECT_LABEL.rate_limited,
+        clientMsgId: message.clientMsgId,
+      });
+      return;
+    }
+    const entry: ChatEntry = {
+      id: history.nextId(),
+      senderId: member.id,
+      senderName: member.name,
+      text: message.text,
+      sentAt: now(),
+      clientMsgId: message.clientMsgId,
+    };
+    history.append(entry);
+    broadcast({ type: 'chat', entry });
+  }
+
+  function applyPing(client: HubClient): void {
+    send(client, { type: 'pong', serverTime: now() });
+  }
+
+  function ingest(client: HubClient, raw: string): void {
+    const outcome = parseClientMessage(raw);
+    if (!outcome.ok) {
+      reject(client, outcome.failure);
+      return;
+    }
+    const message = outcome.message;
+    if (message.type === 'hello') {
+      applyHello(client, message);
+      return;
+    }
+    if (!client.identified) {
+      rejectCode(client, 'not_identified');
+      return;
+    }
+    if (message.type === 'chat') {
+      applyChat(client, message);
+      return;
+    }
+    applyPing(client);
+  }
+
+  function add(socket: SocketLike): HubClient {
+    const client: HubClient = {
+      socket,
+      isAlive: true,
+      identified: false,
+      member: null,
+      sentStamps: [],
+    };
+    clients.set(socket, client);
+    const cancel = schedule(() => {
+      if (!client.identified) {
+        closeWith(client, CLOSE_POLICY_VIOLATION, '等待 hello 逾時');
+      }
+    }, HELLO_TIMEOUT_MS);
+    helloTimers.set(socket, cancel);
+    return client;
+  }
+
+  function markAlive(client: HubClient): void {
+    client.isAlive = true;
+  }
+
+  function sweep(): void {
+    for (const client of clients.values()) {
+      if (!client.isAlive) {
+        client.socket.terminate();
+        continue;
+      }
+      client.isAlive = false;
+      try {
+        client.socket.ping();
+      } catch {
+        client.socket.terminate();
+      }
+    }
+  }
+
+  function drop(client: HubClient): void {
+    const cancel = helloTimers.get(client.socket);
+    if (cancel) {
+      cancel();
+      helloTimers.delete(client.socket);
+    }
+    if (!clients.delete(client.socket)) {
+      return;
+    }
+    const member = identityOf(client);
+    if (member !== null) {
+      announce('left', `${member.name} 離開了房間`, client);
+    }
+  }
+
+  function shutdown(): void {
+    for (const cancel of helloTimers.values()) {
+      cancel();
+    }
+    helloTimers.clear();
+    for (const client of clients.values()) {
+      send(client, { type: 'error', code: 'server_closing', message: REJECT_LABEL.server_closing });
+    }
+    for (const client of clients.values()) {
+      closeWith(client, CLOSE_GOING_AWAY, '伺服器關閉');
+    }
+    clients.clear();
+  }
+
+  return {
+    epoch,
+    history,
+    add,
+    ingest,
+    markAlive,
+    sweep,
+    drop,
+    shutdown,
+    members,
+    onlineCount: () => members().length,
+  };
+}
