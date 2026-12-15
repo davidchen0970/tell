@@ -29,7 +29,8 @@ export const REASON_LABEL: Record<string, string> = {
   not_invited: '這個房間只開放給受邀的人',
   room_full: '這個房間已經滿了',
   sign_in_required: '這個房間要先登入才能進入',
-  network: '連不到伺服端',
+  network: '連不到伺服端，確認它是否在跑',
+  unexpected_answer: '伺服端回的不是房間資料。最常見的原因是開發代理沒有轉發這個路徑',
 };
 
 export function reasonLabel(reason: string | null): string {
@@ -39,21 +40,36 @@ export function reasonLabel(reason: string | null): string {
   return REASON_LABEL[reason] ?? reason;
 }
 
+const JSON_CONTENT_TYPE = /application\/json/i;
+
 async function call(path: string, init: RequestInit = {}): Promise<Reply> {
+  let response: Response;
   try {
-    const response = await fetch(path, {
-      ...init,
-      headers: { 'content-type': 'application/json', ...(init.headers ?? {}) },
-    });
-    const text = await response.text();
-    const body: unknown = text.length === 0 ? null : JSON.parse(text);
-    const reason = typeof body === 'object' && body !== null
-      ? (body as { reason?: unknown }).reason ?? null
-      : null;
-    return { ok: response.ok, status: response.status, body, reason: typeof reason === 'string' ? reason : null };
+    response = await fetch(path, init);
   } catch {
     return { ok: false, status: 0, body: null, reason: 'network' };
   }
+
+  const text = await response.text();
+  const type = response.headers.get('content-type') ?? '';
+  if (text.length > 0 && !JSON_CONTENT_TYPE.test(type)) {
+    // 開發代理沒轉發時會拿到頁面 HTML，那 1 定不是「連不到」，說謊的錯誤訊息會把人帶去錯方向。
+    return { ok: false, status: response.status, body: null, reason: 'unexpected_answer' };
+  }
+
+  let body: unknown = null;
+  if (text.length > 0) {
+    try {
+      body = JSON.parse(text) as unknown;
+    } catch {
+      return { ok: false, status: response.status, body: null, reason: 'unexpected_answer' };
+    }
+  }
+
+  const reason = typeof body === 'object' && body !== null
+    ? (body as { reason?: unknown }).reason ?? null
+    : null;
+  return { ok: response.ok, status: response.status, body, reason: typeof reason === 'string' ? reason : null };
 }
 
 function post(path: string, payload: Record<string, unknown>): Promise<Reply> {

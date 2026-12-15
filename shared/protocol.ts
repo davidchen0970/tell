@@ -23,6 +23,8 @@ export const SYSTEM_ROOM_HANDLE = 'system';
 
 export const ROOM_QUERY_PARAM = 'room';
 
+export const ROOM_PATH_PREFIX = '/rooms';
+
 export const ROOMS_PATH = '/rooms';
 export const ROOM_CREATE_PATH = '/rooms/create';
 export const ROOM_LEAVE_PATH = '/rooms/leave';

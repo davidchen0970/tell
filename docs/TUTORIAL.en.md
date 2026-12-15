@@ -291,6 +291,8 @@ is how "you left 1 service down" gets read as a red light.
 | Symptom | Check first | Most of the time it means |
 | :--- | :--- | :--- |
 | The page stays on "connecting" | does `curl -s http://127.0.0.1:4000/health` answer | the server is not up, or it bound an address the proxy is not aiming at |
+| The home page says the answer was not room data | `curl -si http://127.0.0.1:5173/rooms \| head -1` and read content-type | that path is not forwarded by the development proxy, so the browser got the client HTML back - not unreachable, just unwired |
+| The home page says it cannot reach the server | `curl -s http://127.0.0.1:4000/health` | the real-time server really is not running |
 | A refused-origin line appears in the server output | is that origin in the allowlist in the startup banner | the page was loaded from an address the list does not name, so the connection is refused at the handshake |
 | `EADDRINUSE` | `ss -ltnp \| grep 4000` | a server is already running; stop it or move port |
 | Startup refused by a project lock | the PID in the message | another client development server owns this project |

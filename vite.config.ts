@@ -5,6 +5,7 @@ import {
   ACCOUNT_PATH_PREFIX,
   DEV_HOST,
   DEV_PORT,
+  ROOM_PATH_PREFIX,
   VERIFY_PATH_PREFIX,
   WS_PATH,
 } from './shared/protocol.ts';
@@ -31,6 +32,7 @@ export function devProxy(env: Record<string, string | undefined>): Record<string
     [WS_PATH]: { target: wsTarget, ws: true },
     [VERIFY_PATH_PREFIX]: { target: httpTargetOf(wsTarget), ws: false },
     [ACCOUNT_PATH_PREFIX]: { target: httpTargetOf(wsTarget), ws: false },
+    [ROOM_PATH_PREFIX]: { target: httpTargetOf(wsTarget), ws: false },
   };
 }
 

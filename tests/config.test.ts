@@ -1,18 +1,28 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  ACCOUNT_ADMIN_RESET_PATH,
+  ACCOUNT_LOGIN_PATH,
+  ACCOUNT_NICKNAME_PATH,
+  ACCOUNT_PASSWORD_PATH,
   ACCOUNT_PATH_PREFIX,
+  ACCOUNT_SESSION_REVOKE_PATH,
+  ACCOUNT_SESSIONS_PATH,
   DEV_HOST,
   DEV_PORT,
   DEV_SAME_MACHINE_ORIGINS,
+  ROOM_PATHS,
+  ROOM_PATH_PREFIX,
   VERIFY_PATH_PREFIX,
+  VERIFY_SESSION_PATH,
   WS_PATH,
 } from '../shared/protocol';
+import { reasonLabel } from '../src/lib/rooms-api';
 import { codespaceHosts, devProxy, devServerOf, httpTargetOf } from '../vite.config';
 
 describe('development proxy wiring', () => {
-  it('the proxy paths are exactly the 3 paths the client and the server share', () => {
-    assert.deepEqual(Object.keys(devProxy({})), [WS_PATH, VERIFY_PATH_PREFIX, ACCOUNT_PATH_PREFIX]);
+  it('the proxy paths are exactly the 4 prefixes the client and the server share', () => {
+    assert.deepEqual(Object.keys(devProxy({})), [WS_PATH, VERIFY_PATH_PREFIX, ACCOUNT_PATH_PREFIX, ROOM_PATH_PREFIX]);
   });
 
   it('with nothing configured the proxy points at local port 4000', () => {
@@ -113,5 +123,37 @@ describe('same-machine origins trusted by default', () => {
     for (const origin of DEV_SAME_MACHINE_ORIGINS) {
       assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1):\d+$/);
     }
+  });
+});
+
+describe('every path the client calls is forwarded by the development proxy', () => {
+  const forwarded = Object.keys(devProxy({}));
+
+  function covered(path: string): boolean {
+    return forwarded.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+  }
+
+  it('covers the account endpoints, because the home page calls them before any room', () => {
+    const called = [
+      VERIFY_SESSION_PATH,
+      ACCOUNT_LOGIN_PATH,
+      ACCOUNT_NICKNAME_PATH,
+      ACCOUNT_PASSWORD_PATH,
+      ACCOUNT_SESSIONS_PATH,
+      ACCOUNT_SESSION_REVOKE_PATH,
+      ACCOUNT_ADMIN_RESET_PATH,
+    ];
+    assert.deepEqual(called.filter((one) => !covered(one)), [], 'the browser would get index.html instead of JSON');
+  });
+
+  it('covers all 8 room endpoints, which is the list this test exists to keep honest', () => {
+    assert.equal(ROOM_PATHS.length, 8, 'a new room endpoint has to be reachable through the proxy too');
+    assert.deepEqual(ROOM_PATHS.filter((one) => !covered(one)), [], 'the browser would get index.html instead of JSON');
+  });
+
+  it('answers a non-JSON body as its own failure, never as "cannot reach the server"', () => {
+    assert.notEqual(reasonLabel('unexpected_answer'), reasonLabel('network'),
+      '2 different faults must not share 1 misleading message');
+    assert.match(reasonLabel('unexpected_answer'), /代理/);
   });
 });
