@@ -211,3 +211,46 @@ describe('what an owner can do to a room', () => {
     assert.deepEqual(h.rooms.membersOf(room.handle), [OWNER]);
   });
 });
+
+describe('the order the 2 lists arrive in', () => {
+  it('puts the fullest public room first, because that is the sentence PROTOCOL makes', () => {
+    const h = harness();
+    h.create('zeta', 'public');
+    const middle = h.create('mid', 'public');
+    h.create('alpha', 'public');
+    const busy = h.create('busy', 'public');
+
+    assert.equal(h.rooms.join(busy.handle, GUEST).ok, true);
+    assert.equal(h.rooms.join(busy.handle, STRANGER).ok, true);
+    assert.equal(h.rooms.join(middle.handle, STRANGER).ok, true);
+
+    assert.deepEqual(
+      h.rooms.listPublic().map((room) => room.name),
+      ['busy', 'mid', 'zeta', 'alpha'],
+      'headcount dominates and a tie falls back to age; alphabetical output would mean the sort changed silently',
+    );
+  });
+
+  it('keeps a tied room ahead of a newcomer, so a room cannot buy its way to the top by being created later', () => {
+    const h = harness();
+    h.create('older', 'public');
+    h.create('newer', 'public');
+
+    assert.deepEqual(h.rooms.listPublic().map((room) => room.name), ['older', 'newer']);
+  });
+
+  it('lists what a person belongs to with the live rooms first, then by age', () => {
+    const h = harness();
+    h.create('older', 'public');
+    const down = h.create('zulu', 'link');
+    h.create('newer', 'public');
+
+    assert.equal(h.rooms.deactivate(OWNER, down.handle).ok, true);
+
+    assert.deepEqual(
+      h.rooms.listMine(OWNER).map((room) => room.name),
+      ['older', 'newer', 'zulu'],
+      'a room that is down stays visible to its owner, but never above the live ones',
+    );
+  });
+});

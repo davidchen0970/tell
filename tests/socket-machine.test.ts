@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   RECONNECT_BASE_MS,
   RECONNECT_CAP_MS,
+  TERMINAL_REJECT_CODES,
   composeEntryId,
 } from '../shared/protocol.ts';
 import type { ChatEntry, Member, ServerMessage } from '../shared/protocol.ts';
@@ -384,14 +385,22 @@ describe('a room that refuses you', () => {
     refuse(h, code, `拒絕原因 ${code}`);
   }
 
-  const terminal = [
-    'room_not_found',
-    'room_deactivated',
-    'not_invited',
-    'room_full',
-    'sign_in_required',
-  ];
-  for (const code of terminal) {
+  it('carries every code the server calls final, so a client cannot forget 1 of its own accord', () => {
+    assert.deepEqual(
+      [...TERMINAL_REJECT_CODES].sort(),
+      [
+        'not_invited',
+        'password_required',
+        'room_deactivated',
+        'room_full',
+        'room_not_found',
+        'sign_in_required',
+      ],
+      'adding or dropping a terminal code is a protocol change, so it has to fail here first',
+    );
+  });
+
+  for (const code of TERMINAL_REJECT_CODES) {
     it(`stops on ${code} instead of retrying a room that will not open`, () => {
       const h = harness();
       knock(h, code);

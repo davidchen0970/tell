@@ -144,9 +144,10 @@ database is their SHA-256. A leaked backup buys no usable sign-in state, which i
 reason a verification code is stored hashed.
 
 There are exactly 5 ways a credential dies, and each names who holds the switch: the user
-signs out (`DELETE`), 30 days pass, or the account accumulates more than 10 live credentials
-and the oldest is evicted. Passing a new verification does **not** invalidate credentials on
-other devices. That is a choice, not an omission; the reasoning and the price are in
+signs out (`DELETE`), 30 days pass, the account accumulates more than 10 live credentials and the
+oldest is evicted, **setting or changing a password revokes every other device's credential** (the 1 in
+hand survives), and an administrator reset revokes all of them. Passing a new verification does **not**
+invalidate credentials on other devices. That is a choice, not an omission; the reasoning and the price are in
 [DECISIONS](DECISIONS.en.md).
 
 
@@ -175,6 +176,10 @@ A role has 2 values, `member` and `admin`. The administrator is not requested th
 verification, writing 1 audit row. `role` appears only in responses about the caller itself - its own
 session read, its own login - and changes nothing in the presence list or the broadcast frames, which
 still carry no address and no account identifier.
+
+An administrator reset (`password_reset`) removes the password together with **every credential**, which puts
+the account back into "registered but no password yet": it cannot enter any room until the person verifies by
+code again and sets a new password. That is the other end of the same rule, not a 2nd mechanism.
 
 Every action that changes a credential writes an audit row naming who did what to whom:
 `password_set`, `password_changed`, `password_reset` performed by an administrator, and `grant_admin`.
@@ -223,8 +228,10 @@ code the real-time connection reports for the same condition.
   `role` (`owner` or `member`); the reason is the same 1 as keeping account ids out of the presence
   list.
 
-`public` in `GET /rooms` is ordered by **most people first**, ties broken by creation time, so a room
-that was just created and has nobody in it yet sits behind the busy ones. That is not a bug.
+`GET /rooms` orders its 2 lists differently on purpose. `public` is ordered by **most people first**, ties
+broken by creation time, so a room that was just created and has nobody in it yet sits behind the busy ones.
+That is not a bug. `mine` is ordered by **live rooms first**, then by creation time, so a deactivated room
+stays visible to its owner without ever sitting above a room somebody can still enter.
 
 ## Rooms and admission
 
@@ -263,6 +270,13 @@ Those 6 codes differ from `rate_limited` or `text_too_long` in 1 way: **asking a
 change the answer**. The client therefore parks in a "refused" state and shows the reason instead of
 reconnecting forever. That list lives in `TERMINAL_REJECT_CODES`, so a client does not keep its own
 copy of it.
+
+The order the checks run in is also part of the protocol, because 1 answer can carry 1 fact. The room's own
+state comes first (missing, deactivated), then whether the credential and the account are usable (sign in,
+set a password), and only then this room's admission list (invitations, seats). The thing a person can act on
+immediately has to be said first: a mistyped handle answered with "you have no password yet" sends them off
+to set a password that has nothing to do with the problem. The cost is that somebody may fix 2 things in turn
+before they see the 2nd answer, which follows directly from 1 code carrying 1 fact.
 
 People already inside are not kicked out silently: when a room is deactivated, everybody in it first
 receives the same shape of `error` (`room_deactivated`) and the connection then closes with 1000,

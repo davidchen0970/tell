@@ -1,4 +1,5 @@
-import { SYSTEM_ROOM_HANDLE } from '../../shared/protocol';
+import { PASSWORD_MIN_LENGTH, SYSTEM_ROOM_HANDLE } from '../../shared/protocol';
+import { countChars } from '../../shared/validate';
 
 export type RoomRole = 'owner' | 'member' | null;
 
@@ -15,6 +16,21 @@ export interface RoomCard {
 export type HomeStage = 'signing-in' | 'setting-password' | 'naming' | 'rooms' | 'loading';
 
 export type RoomAction = 'enter' | 'leave' | 'deactivate' | 'reactivate' | 'rename' | 'invites';
+
+export type PasswordDraftState = 'empty' | 'typing' | 'mismatch' | 'short' | 'ready';
+
+export function passwordDraftState(draft: string, twice: string): PasswordDraftState {
+  if (draft.length === 0 && twice.length === 0) {
+    return 'empty';
+  }
+  if (twice.length === 0) {
+    return 'typing';
+  }
+  if (draft !== twice) {
+    return 'mismatch';
+  }
+  return countChars(draft) < PASSWORD_MIN_LENGTH ? 'short' : 'ready';
+}
 
 export interface SessionFacts {
   loading: boolean;

@@ -4,7 +4,7 @@ import type { RoomVisibility } from '../../shared/protocol';
 import { countChars, parseNickname, parseRoomName } from '../../shared/validate';
 import { useSession } from '../hooks/useSession';
 import { accountReasonLabel, saveNickname, setPassword } from '../lib/account-api';
-import { parseRoomLists, roomActions, roomLabel, roomUrl } from '../lib/home';
+import { parseRoomLists, passwordDraftState, roomActions, roomLabel, roomUrl } from '../lib/home';
 import { reasonLabel } from '../lib/rooms-api';
 import type { RoomCard } from '../lib/home';
 import { roomsApi } from '../lib/rooms-api';
@@ -165,6 +165,7 @@ export function Home() {
   const [nameDraft, setNameDraft] = useState('');
   const [passwordDraft, setPasswordDraft] = useState('');
   const [passwordTwice, setPasswordTwice] = useState('');
+  const draftState = passwordDraftState(passwordDraft, passwordTwice);
   const [createName, setCreateName] = useState('');
   const [createVisibility, setCreateVisibility] = useState<RoomVisibility>('public');
   const [joinHandle, setJoinHandle] = useState('');
@@ -246,15 +247,15 @@ export function Home() {
             className={inputClass}
           />
           <p className="mt-2 text-xs text-zinc-500">
-            {passwordDraft.length === 0
-              ? ''
-              : passwordDraft !== passwordTwice
-                ? '2 次輸入的密碼不一樣'
-                : `長度 ${String(passwordDraft.length)}，至少 ${String(PASSWORD_MIN_LENGTH)} 個字元`}
+            {draftState === 'mismatch'
+              ? '2 次輸入的密碼不一樣'
+              : draftState === 'empty'
+                ? ''
+                : `長度 ${String(countChars(passwordDraft))}，至少 ${String(PASSWORD_MIN_LENGTH)} 個字元`}
           </p>
           <button
             type="button"
-            disabled={passwordDraft.length === 0 || passwordDraft !== passwordTwice}
+            disabled={draftState !== 'ready'}
             onClick={() => {
               void setPassword(passwordDraft).then((done) => {
                 if (!done.ok) {

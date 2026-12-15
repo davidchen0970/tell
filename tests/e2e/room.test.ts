@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUSY_WAIT_MS, openDatabase } from '../../server/database.ts';
+import { openSessions } from '../../server/sessions.ts';
 import {
   DEV_HOST,
   DEV_PORT,
@@ -19,6 +20,7 @@ import {
   RoomClient,
   seededStore,
   seedPersonOn,
+  SEED_PASSWORD,
   SESSION_COOKIE,
   startServer,
   stopServer,
@@ -29,11 +31,13 @@ import { devProxy, httpTargetOf } from '../../vite.config.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
 const PROXY_URL = `ws://${DEV_HOST}:${String(DEV_PORT)}${WS_PATH}`;
+const PROXY_HTTP = `http://${DEV_HOST}:${String(DEV_PORT)}`;
+const PROXY_ORIGIN = 'http://localhost:5173';
 const PROXY_URL_WITH_ROOM = `${PROXY_URL}?${ROOM_QUERY_PARAM}=${SYSTEM_ROOM_HANDLE}`;
 const REQUIRE_PROXY = process.env.TELL_E2E_REQUIRE_PROXY === '1';
 
-async function refusedThroughProxy(url: string): Promise<string | null> {
-  const client = new RoomClient(url);
+async function refusedThroughProxy(url: string, cookie?: string): Promise<string | null> {
+  const client = cookie === undefined ? new RoomClient(url) : new RoomClient(url, undefined, { cookie });
   await client.open();
   const frame = await client.waitFor((candidate) => candidate.type === 'error');
   await client.waitForClose();
@@ -52,7 +56,7 @@ async function answersAt(url: string): Promise<boolean> {
 
 let seedSuffix = 0;
 
-async function devServerCookie(): Promise<string> {
+async function devServerCookie(withPassword = true): Promise<string> {
   const dbPath = process.env['DB_PATH'] ?? 'server/data/tell.db';
   let lastError: unknown = null;
 
@@ -60,7 +64,12 @@ async function devServerCookie(): Promise<string> {
     const db = openDatabase(dbPath);
     try {
       const runId = `${String(Date.now().toString(36))}${String(seedSuffix += 1)}`;
-      return `${SESSION_COOKIE}=${await seedPersonOn(db, `proxy.${runId}@e2e.test`, `test-proxy-${runId}`)}`;
+      return `${SESSION_COOKIE}=${await seedPersonOn(
+        db,
+        `proxy.${runId}@e2e.test`,
+        `test-proxy-${runId}`,
+        withPassword ? SEED_PASSWORD : null,
+      )}`;
     } catch (error) {
       lastError = error;
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -279,6 +288,35 @@ describe('end-to-end: 2 real connections receive one another', () => {
       'the proxy dropped the room query parameter, so room selection would break in development',
     );
     roomProxied.close();
+
+    const passwordless = await devServerCookie(false);
+    const refusedList = await fetch(`${PROXY_HTTP}/rooms`, {
+      headers: { cookie: passwordless, origin: PROXY_ORIGIN },
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(refusedList.status, 403, 'the proxy turned a refusal into something else');
+    assert.match(refusedList.headers.get('content-type') ?? '', /application\/json/,
+      'a refusal that arrives as HTML is the exact bug this case exists to catch');
+    assert.deepEqual(await refusedList.json(), { ok: false, reason: 'password_required' });
+
+    assert.equal(await refusedThroughProxy(PROXY_URL, passwordless), 'password_required',
+      'both doors refuse through the proxy, not only when asked directly');
+
+    const setThroughProxy = await fetch(`${PROXY_HTTP}/account/password`, {
+      method: 'POST',
+      headers: { cookie: passwordless, origin: PROXY_ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ newPassword: 'proxy-passphrase-24680' }),
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(setThroughProxy.status, 200, 'the page cannot finish the account without this path');
+
+    const openedAfter = new RoomClient(PROXY_URL, undefined, { cookie: passwordless });
+    await openedAfter.open();
+    void openedAfter.hello('t_proxy_password', '代理設好密碼');
+    const admittedAfter = await openedAfter.waitFor((frame) => frame.type === 'welcome');
+    assert.ok(admittedAfter !== null && admittedAfter.type === 'welcome',
+      'setting the password through the proxy is what unlocks the connection for a real browser');
+    openedAfter.close();
 
     const unknownRoomCode = await refusedThroughProxy(`${PROXY_URL}?${ROOM_QUERY_PARAM}=nobody-created-this`);
     const noRoomCode = await refusedThroughProxy(PROXY_URL);
@@ -581,8 +619,8 @@ describe('end-to-end: signing in is the only way into any room', () => {
     return client;
   }
 
-  async function refuse(cookie?: string): Promise<string | null> {
-    const client = cookie === undefined ? new RoomClient(wsUrl) : new RoomClient(wsUrl, undefined, { cookie });
+  async function refuse(cookie?: string, url = wsUrl): Promise<string | null> {
+    const client = cookie === undefined ? new RoomClient(url) : new RoomClient(url, undefined, { cookie });
     await client.open();
     const frame = await client.waitFor((candidate) => candidate.type === 'error');
     await client.waitForClose();
@@ -595,6 +633,24 @@ describe('end-to-end: signing in is the only way into any room', () => {
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(5000),
     });
+  }
+
+  async function postAs(path: string, cookie: string, payload: unknown): Promise<Response> {
+    return fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { cookie, origin: 'http://localhost:5173', 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000),
+    });
+  }
+
+  function issueAnotherCredential(address: string): string {
+    const db = openDatabase(String(credentialStore?.dbPath));
+    try {
+      return `${SESSION_COOKIE}=${openSessions(db).issue(address)}`;
+    } finally {
+      db.close();
+    }
   }
 
   async function ask(path: string, method: string, cookie: string): Promise<Response> {
@@ -750,6 +806,77 @@ describe('end-to-end: signing in is the only way into any room', () => {
     assert.ok(welcome !== null && welcome.type === 'welcome',
       'the same credential that was refused is now admitted');
     admitted.close();
+  });
+
+  it('leaves the way out of the password step open, because gating that is a permanent lockout', async () => {
+    const cookie = await cookieFor(`escape${tag('e')}@corp.example`);
+
+    assert.deepEqual(
+      await (await ask('/verify/session', 'GET', cookie)).json(),
+      { verified: true, passwordSet: false, role: 'member', nickname: null },
+      'the page reads passwordSet to decide which form to render, so it has to keep getting that answer',
+    );
+
+    assert.equal((await postAs('/account/nickname', cookie, { name: '還沒密碼的人' })).status, 200,
+      'the 1 endpoint the page needs before the password must not join the refusal');
+    assert.equal((await ask('/rooms', 'GET', cookie)).status, 403,
+      'choosing a name is not half of an admission');
+
+    assert.equal((await setPasswordWith(cookie, 'escape-hatch-24680')).status, 200);
+    assert.equal((await ask('/rooms', 'GET', cookie)).status, 200);
+  });
+
+  it('names the room before the account when both are wrong, so a bad link is not blamed on a password', async () => {
+    const cookie = await cookieFor(`order${tag('o')}@corp.example`);
+    const owner = String(credentialStore?.cookie(7));
+    const made = await postAs('/rooms/create', owner, { name: `順序${tag('r')}`, visibility: 'invite' });
+    assert.equal(made.status, 200);
+    const handle = String(((await made.json()) as { room: { handle: string } }).room.handle);
+
+    assert.equal(await refuse(cookie, `${wsUrl}?${ROOM_QUERY_PARAM}=nobody-created-this`), 'room_not_found',
+      'a handle that leads nowhere is the fact a person can act on, password or not');
+    assert.equal(await refuse(cookie, `${wsUrl}?${ROOM_QUERY_PARAM}=${handle}`), 'password_required',
+      'the account being unfit is answered before somebody else is asked whether they invited this person');
+
+    assert.equal((await setPasswordWith(cookie, 'precedence-passphrase-24680')).status, 200);
+    assert.equal(await refuse(cookie, `${wsUrl}?${ROOM_QUERY_PARAM}=${handle}`), 'not_invited',
+      'the next true answer only arrives once the password exists, which is the price of 1 code per answer');
+  });
+
+  it('setting the 1st password signs the account out everywhere else and keeps the browser in hand', async () => {
+    const address = `twobrowsers${tag('b')}@corp.example`;
+    const inHand = await cookieFor(address);
+    const elsewhere = issueAnotherCredential(address);
+
+    assert.equal((await ask('/rooms', 'GET', inHand)).status, 403);
+    assert.equal((await ask('/rooms', 'GET', elsewhere)).status, 403);
+
+    const set = await setPasswordWith(inHand, 'first-in-hand-24680');
+    assert.equal(set.status, 200);
+    assert.deepEqual(await set.json(), { verified: true, passwordSet: true, revokedSessions: 1 });
+
+    assert.equal((await ask('/rooms', 'GET', inHand)).status, 200,
+      'the credential that set the password must survive its own request, or the page logs the person out mid-step');
+    assert.equal((await ask('/rooms', 'GET', elsewhere)).status, 403);
+    assert.equal(await refuse(elsewhere), 'sign_in_required',
+      'a revoked credential is answered as no credential, which is a different answer from needing a password');
+  });
+
+  it('a credential minted by a password login is the everyday way in, and both doors take it', async () => {
+    const login = await post('/account/login', { address: 'seed11@e2e.test', password: SEED_PASSWORD });
+    assert.equal(login.status, 200);
+    const cookie = (login.headers.getSetCookie()[0] ?? '').split(';')[0] ?? '';
+    assert.match(cookie, /^tell\.session=/);
+
+    assert.equal((await ask('/rooms', 'GET', cookie)).status, 200);
+
+    const daily = new RoomClient(wsUrl, undefined, { cookie });
+    await daily.open();
+    void daily.hello('t_password_login', '用密碼進來的人');
+    const welcome = await daily.waitFor((frame) => frame.type === 'welcome');
+    assert.ok(welcome !== null && welcome.type === 'welcome',
+      'once the password exists nobody has to touch a verification code again, so this path is the only one in use');
+    daily.close();
   });
 
   it('the credential endpoints enforce the origin allowlist too, so a cross-site request gets nothing in', async () => {

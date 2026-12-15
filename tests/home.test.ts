@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { accountReasonLabel } from '../src/lib/account-api';
 import { describe, it } from 'node:test';
+import { PASSWORD_MIN_LENGTH } from '../shared/protocol';
 import {
   homeStage,
   handleFromSearch,
   parseRoomLists,
+  passwordDraftState,
   roomActions,
   roomLabel,
   roomUrl,
@@ -131,5 +133,38 @@ describe('the account step tells the person what went wrong in their language', 
 
   it('separates the account vocabulary from the room vocabulary', () => {
     assert.equal(accountReasonLabel('password_required'), '這個帳號還沒有密碼，先設定密碼才能使用');
+  });
+});
+
+describe('the password form says the same thing the button acts on', () => {
+  it('says nothing before the person has typed anything', () => {
+    assert.equal(passwordDraftState('', ''), 'empty');
+  });
+
+  it('does not claim the 2 fields disagree while the person is still on the 1st one', () => {
+    assert.equal(
+      passwordDraftState('correct horse battery', ''),
+      'typing',
+      'comparing against an untouched 2nd field tells the person they are wrong when they are not',
+    );
+  });
+
+  it('compares the 2 fields only once both carry something', () => {
+    assert.equal(passwordDraftState('correct-horse-1', 'correct-horse-2'), 'mismatch');
+    assert.equal(passwordDraftState('a', 'ab'), 'mismatch');
+  });
+
+  it('holds the same minimum the server enforces, at the boundary and on both sides of it', () => {
+    assert.equal(passwordDraftState('123456789', '123456789'), 'short');
+    assert.equal(passwordDraftState('1234567890', '1234567890'), 'ready');
+  });
+
+  it('counts characters, not code units, so 5 wide glyphs are not called a legal passphrase', () => {
+    const wide = '\u{1F44B}'.repeat(5);
+    assert.equal(passwordDraftState(wide, wide), 'short',
+      'a UTF-16 length sees 10 here and would offer to send something the server refuses');
+
+    const chinese = '馬'.repeat(PASSWORD_MIN_LENGTH);
+    assert.equal(passwordDraftState(chinese, chinese), 'ready');
   });
 });

@@ -52,6 +52,7 @@ export async function seedPersonOn(
   db: ReturnType<typeof openDatabase>,
   address: string,
   sourceId = '127.0.0.1',
+  password: string | null = SEED_PASSWORD,
 ): Promise<string> {
   const accounts = openAccounts(db, {
     mailer: { send: async () => undefined },
@@ -70,9 +71,11 @@ export async function seedPersonOn(
   if (!confirmed.ok) {
     throw new Error(`the seed account ${address} could not be confirmed: ${JSON.stringify(confirmed)}`);
   }
-  const set = await accounts.setPassword(address, SEED_PASSWORD);
-  if (!set.ok) {
-    throw new Error(`the seed account ${address} could not get a password: ${JSON.stringify(set)}`);
+  if (password !== null) {
+    const set = await accounts.setPassword(address, password);
+    if (!set.ok) {
+      throw new Error(`the seed account ${address} could not get a password: ${JSON.stringify(set)}`);
+    }
   }
   return openSessions(db).issue(address);
 }
