@@ -50,8 +50,8 @@ class RoomClient {
   private closeCode: number | null = null;
   private rejectedStatus: number | null = null;
 
-  constructor(url: string, origin?: string) {
-    this.socket = origin === undefined ? new WebSocket(url) : new WebSocket(url, { origin });
+  constructor(url: string, origin?: string, headers: Record<string, string> = {}) {
+    this.socket = new WebSocket(url, origin === undefined ? { headers } : { origin, headers });
 
     this.opened = new Promise<void>((resolve, reject) => {
       this.settleOpen = () => {
@@ -613,3 +613,165 @@ describe('端到端：驗證端點', () => {
   });
 });
 
+describe('端到端：帶著憑證進房間', () => {
+  let server: ManagedServer | null = null;
+  let base = '';
+  let wsUrl = '';
+
+  before(async () => {
+    const port = await freePort();
+    server = startServer(port);
+    await waitHealthy(server, port);
+    base = `http://127.0.0.1:${String(port)}`;
+    wsUrl = `ws://${base.slice('http://'.length)}${WS_PATH}`;
+  });
+
+  after(() => {
+    server?.child.kill('SIGKILL');
+  });
+
+  async function post(path: string, payload: unknown): Promise<Response> {
+    return fetch(`${base}${path}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000),
+    });
+  }
+
+  async function ask(path: string, method: string, cookie: string): Promise<Response> {
+    return fetch(`${base}${path}`, {
+      method,
+      headers: cookie.length > 0 ? { cookie } : {},
+      signal: AbortSignal.timeout(5000),
+    });
+  }
+
+  async function cookieFor(address: string): Promise<string> {
+    const requested = await post('/verify/request', { address });
+    assert.equal(requested.status, 202);
+    const code = await codeFromLog(server ?? undefined, address);
+    const confirmed = await post('/verify/confirm', { address, code });
+    assert.equal(confirmed.status, 200);
+    const cookie = confirmed.headers.getSetCookie()[0] ?? '';
+    assert.match(cookie, /^tell\.session=[A-Za-z0-9_-]{16,128}/);
+    return cookie.split(';')[0] ?? '';
+  }
+
+  async function codeFromLog(target: ManagedServer | undefined, address: string): Promise<string> {
+    const pattern = new RegExp(`給 ${address.toLowerCase()} 的驗證碼是 (\\d{6})`, 'g');
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const text = (target?.logs ?? []).join('');
+      let found = '';
+      for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+        found = match[1] ?? '';
+      }
+      if (found.length > 0) {
+        return found;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`日誌裡等不到 ${address} 的驗證碼：\\n${text}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  async function health(): Promise<{ members: number; connections: number }> {
+    const response = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) });
+    return (await response.json()) as { members: number; connections: number };
+  }
+
+  it('伺服端承認的 cookie 屬性寫死在回應裡', async () => {
+    const confirmed = await post('/verify/request', { address: 'attrs@corp.example' });
+    assert.equal(confirmed.status, 202);
+    const code = await codeFromLog(server ?? undefined, 'attrs@corp.example');
+    const response = await post('/verify/confirm', { address: 'attrs@corp.example', code });
+    const cookie = (response.headers.getSetCookie()[0] ?? '').toLowerCase();
+
+    assert.equal(response.status, 200);
+    for (const attribute of ['httponly', 'samesite=strict', 'path=/', 'max-age=2592000']) {
+      assert.equal(cookie.includes(attribute), true, `少了 ${attribute}：${cookie}`);
+    }
+    assert.equal(cookie.includes('secure'), false, '本地是 http，上了 Secure 瀏覽器會直接丟掉');
+  });
+
+  it('同一帳號的 2 條連線在房間裡只有 1 個人', async () => {
+    const address = 'twotabs@corp.example';
+    const cookie = await cookieFor(address);
+    const watcher = new RoomClient(wsUrl);
+    await watcher.hello('t_watch', `旁觀者${tag('v')}`);
+
+    const laptop = new RoomClient(wsUrl, undefined, { cookie });
+    const laptopWelcome = await laptop.hello('t_laptop', `筆電${tag('v')}`);
+    const phone = new RoomClient(wsUrl, undefined, { cookie });
+    const phoneWelcome = await phone.hello('t_phone', '手機名字不該生效');
+
+    assert.equal(laptopWelcome.self.id, phoneWelcome.self.id);
+    assert.equal(phoneWelcome.self.name, laptopWelcome.self.name);
+    const roster = phoneWelcome.members.filter((member) => member.id === laptopWelcome.self.id);
+    assert.equal(roster.length, 1);
+    assert.equal(roster[0]?.verified, true);
+    assert.equal(watcher.frames.filter((frame) => frame.type === 'system').length, 1);
+
+    const status = await health();
+    assert.equal(status.connections, status.members + 1, '3 條連線只值 2 個人');
+
+    phone.close();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(watcher.frames.filter((frame) => frame.type === 'system').length, 1);
+
+    laptop.close();
+    await watcher.waitFor((frame) => frame.type === 'system' && frame.entry.kind === 'left');
+    const left = watcher.frames.filter((frame) => frame.type === 'system' && frame.entry.kind === 'left');
+    assert.equal(left.length, 1);
+
+    phone.terminate();
+    laptop.terminate();
+    watcher.close();
+  });
+
+  it('簽出之後，同一份憑證連不上已驗證身分', async () => {
+    const address = 'signout@corp.example';
+    const cookie = await cookieFor(address);
+
+    const checking = await ask('/verify/session', 'GET', cookie);
+    assert.equal(checking.status, 200);
+    assert.deepEqual(await checking.json(), { verified: true });
+
+    const signedOut = await ask('/verify/session', 'DELETE', cookie);
+    assert.equal(signedOut.status, 204);
+    assert.equal((signedOut.headers.getSetCookie()[0] ?? '').toLowerCase().includes('max-age=0'), true);
+
+    const after = await ask('/verify/session', 'GET', cookie);
+    assert.deepEqual(await after.json(), { verified: false });
+
+    const anonymous = new RoomClient(wsUrl, undefined, { cookie });
+    const welcome = await anonymous.hello('t_after', `簽出後${tag('v')}`);
+    const mine = welcome.members.find((member) => member.id === welcome.self.id);
+    assert.equal(mine?.verified, undefined);
+
+    anonymous.close();
+  });
+
+  it('壞掉的憑證退化匿名連線，不擋也不報錯', async () => {
+    const junk = new RoomClient(wsUrl, undefined, { cookie: 'tell.session=not-a-real-token-at-all' });
+    const welcome = await junk.hello('t_junk', `壞憑證${tag('v')}`);
+    const mine = welcome.members.find((member) => member.id === welcome.self.id);
+
+    assert.equal(mine?.verified, undefined);
+    const checked = await ask('/verify/session', 'GET', 'tell.session=not-a-real-token-at-all');
+    assert.deepEqual(await checked.json(), { verified: false });
+    junk.close();
+  });
+
+  it('憑證端點也吃來源白名單，跨站帶不進來', async () => {
+    const crossSite = await fetch(`${base}/verify/session`, {
+      headers: { origin: 'http://evil.example' },
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(crossSite.status, 403);
+
+    const wrongMethod = await ask('/verify/session', 'POST', '');
+    assert.equal(wrongMethod.status, 403);
+  });
+});

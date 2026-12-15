@@ -5,6 +5,10 @@ export const HISTORY_LIMIT = 200;
 export const MAX_RAW_MESSAGE_LENGTH = 8192;
 export const MAX_FRAME_BYTES = 16 * 1024;
 export const WS_PATH = '/ws';
+export const VERIFY_PATH_PREFIX = '/verify';
+export const VERIFY_REQUEST_PATH = '/verify/request';
+export const VERIFY_CONFIRM_PATH = '/verify/confirm';
+export const VERIFY_SESSION_PATH = '/verify/session';
 export const HELLO_TIMEOUT_MS = 16_000;
 export const SERVER_PING_INTERVAL_MS = 30_000;
 export const CLIENT_PING_INTERVAL_MS = 25_000;
@@ -22,6 +26,10 @@ export const VERIFY_SOURCE_HOURLY_LIMIT = 20;
 export const VERIFY_WINDOW_MS = 3_600_000;
 export const MAX_HTTP_BODY_BYTES = 4_096;
 export const VERIFY_CODE_PATTERN = /^\d{6}$/;
+export const SESSION_COOKIE_NAME = 'tell.session';
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
+export const SESSION_BYTES = 32;
+export const SESSION_MAX_PER_ADDRESS = 10;
 export const RATE_LIMIT_MAX_MESSAGES = 20;
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const EPOCH_PATTERN = /^[A-Za-z0-9]{8}$/;
@@ -52,6 +60,7 @@ export interface Member {
   id: MemberId;
   name: string;
   joinedAt: number;
+  verified?: true;
 }
 
 export interface SelfIdentity {

@@ -77,7 +77,7 @@ to an instance it started itself and does not depend on `npm run dev`.
 
 ## Configuration
 
-The 3 tunable values all live in `.env` (copied from `.env.example`) and are loaded
+The 6 tunable values all live in `.env` (copied from `.env.example`) and are loaded
 by `npm run dev:server` through Node's native `--env-file-if-exists`:
 
 | Variable | Takes effect in |
@@ -85,14 +85,18 @@ by `npm run dev:server` through Node's native `--env-file-if-exists`:
 | `PORT` | the port the server listens on, which is also the default target of the development proxy |
 | `ALLOWED_ORIGINS` | the allowlist of origins that may connect, comma separated |
 | `WS_PROXY_TARGET` | only needed when you want to point the development proxy at a different server |
-| `DB_PATH` | the SQLite file holding history and sequence numbers; `:memory:` keeps them alive for one process only |
+| `DB_PATH` | the SQLite file shared by history, sequence numbers, verification codes and credentials; `:memory:` keeps them alive for one process only |
+| `MAIL_TRANSPORT` | the mail transport, of which `log` is the only one; naming anything else refuses to start |
+| `SESSION_SECURE_COOKIE` | set it to `1` to add `Secure` to the credential. The default is off because local development is http |
 
 The connection path is deliberately not configurable. It has to be agreed by the
 client, the development proxy and the server at the same time, and 3 sides each
 reading 1 copy of an environment variable will diverge sooner or later - the symptom
 of divergence is a page stuck on "connecting" forever while all 3 sides each look
 correct. Its single source is `WS_PATH` in `shared/protocol.ts`, and
-`tests/config.test.ts` asserts that the proxy uses this one value.
+`tests/config.test.ts` asserts that the proxy uses this one value. The 4 verification paths
+work the same way and share the single `WS_PROXY_TARGET` too, with the scheme prefix swapped
+for its `http` counterpart.
 
 ## Commit conventions
 

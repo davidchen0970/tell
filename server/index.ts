@@ -5,16 +5,24 @@ import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
-import { MAX_FRAME_BYTES, MAX_HTTP_BODY_BYTES, SERVER_PING_INTERVAL_MS, WS_PATH } from '../shared/protocol';
+import {
+  MAX_FRAME_BYTES,
+  MAX_HTTP_BODY_BYTES,
+  SESSION_TTL_MS,
+  SERVER_PING_INTERVAL_MS,
+  VERIFY_CONFIRM_PATH,
+  VERIFY_REQUEST_PATH,
+  VERIFY_SESSION_PATH,
+  WS_PATH,
+} from '../shared/protocol';
 import { parseVerifyConfirm, parseVerifyRequest } from '../shared/validate';
 import { openDatabase } from './database';
 import { openAccounts } from './accounts';
+import { openSessions } from './sessions';
+import { expireSessionCookie, issueSessionCookie, readSessionCookie } from './cookies';
 import { readMailer } from './mailer';
 import { createHub, CLOSE_POLICY_VIOLATION } from './hub';
 import { openSqliteHistory } from './sqlite-history';
-
-const VERIFY_REQUEST_PATH = '/verify/request';
-const VERIFY_CONFIRM_PATH = '/verify/confirm';
 
 const CLOSE_UNSUPPORTED_DATA = 1003;
 const FORCE_EXIT_DELAY_MS = 5_000;
@@ -39,6 +47,12 @@ function readAllowedOrigins(): Set<string> {
       .map((entry) => entry.trim())
       .filter((entry) => entry.length > 0),
   );
+}
+
+const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
+
+function readCookieSecure(): boolean {
+  return TRUTHY.has((process.env.SESSION_SECURE_COOKIE ?? '').trim().toLowerCase());
 }
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -72,6 +86,8 @@ const DB_PATH = readDbPath();
 const db = openDatabase(DB_PATH);
 const history = openSqliteHistory(db);
 const accounts = openAccounts(db, { mailer: readMailer(process.env) });
+const sessions = openSessions(db);
+const COOKIE_OPTIONS = { secure: readCookieSecure() };
 const hub = createHub({ epoch: history.epoch, history });
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -102,6 +118,26 @@ function readBody(req: IncomingMessage): Promise<string | null> {
   });
 }
 
+function handleSession(req: IncomingMessage, res: ServerResponse): void {
+  if (!originAllowed(req)) {
+    sendJson(res, 403, { verified: false, reason: 'invalid_request' });
+    return;
+  }
+  const token = readSessionCookie(req.headers.cookie);
+  if (req.method === 'GET') {
+    sendJson(res, 200, { verified: token !== null && sessions.resolve(token) !== null });
+    return;
+  }
+  if (req.method === 'DELETE') {
+    if (token !== null) {
+      sessions.revoke(token);
+    }
+    res.writeHead(204, { 'set-cookie': expireSessionCookie(COOKIE_OPTIONS) }).end();
+    return;
+  }
+  sendJson(res, 403, { verified: false, reason: 'invalid_request' });
+}
+
 async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const target = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
 
@@ -110,8 +146,14 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
       ok: true,
       epoch: hub.epoch,
       members: hub.onlineCount(),
+      connections: hub.connections(),
       historySize: hub.history.size(),
     });
+    return;
+  }
+
+  if (target.pathname === VERIFY_SESSION_PATH) {
+    handleSession(req, res);
     return;
   }
 
@@ -143,7 +185,12 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
       sendJson(res, 403, { verified: false, reason: outcome.reason ?? 'invalid_code' });
       return;
     }
-    sendJson(res, 200, { verified: true });
+    const token = sessions.issue(parsed.value.address);
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'set-cookie': issueSessionCookie(token, SESSION_TTL_MS / 1000, COOKIE_OPTIONS),
+    });
+    res.end(JSON.stringify({ verified: true }));
     return;
   }
 
@@ -189,7 +236,12 @@ httpServer.on('upgrade', (req, socket, head) => {
   }
 
   wss.handleUpgrade(req, socket as Duplex, head, (client) => {
-    const clientState = hub.add(client);
+    const token = readSessionCookie(req.headers.cookie);
+    const record = token === null ? null : sessions.resolve(token);
+    const clientState = hub.add(client, record === null ? undefined : { address: record.address });
+    if (record !== null) {
+      console.log(`[ws] 以已驗證的身分進入（來源 ${originLabel}）`);
+    }
     console.log(`[ws] 升級成功（來源 ${originLabel}），目前 ${wss.clients.size} 條連線`);
 
     client.on('pong', () => hub.markAlive(clientState));

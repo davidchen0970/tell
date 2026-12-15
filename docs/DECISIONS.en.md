@@ -334,10 +334,13 @@ decided against it" look the same in the code; only writing them down tells them
 
 1 constraint deserves a prominent place, because both the client and the server depend
 on it at the same time: `clientMsgId` and `tempId` must match `ID_PATTERN`
-(`[A-Za-z0-9_-]{1,64}`). If the client mixes non-ASCII characters into a generated id,
-the message is rejected at the server's parse stage, and what it reports is
-`invalid_type` rather than "the id is invalid", which makes it easy to point the
-investigation in the wrong direction.
+(`[A-Za-z0-9_-]{1,64}`), which is another way of saying an id cannot be written in
+Chinese. The 2 ids are not treated alike: a broken `clientMsgId` only reports
+`invalid_type`, which does not say whether the id or the whole message is at fault,
+while a broken `tempId` has its own `invalid_temp_id`. The case actually hit this round
+was a non-ASCII `tempId` - the server did answer with an error, but the connection then
+stayed open until the hello timeout, so from outside it reads as "cannot connect" rather
+than "the id was rejected".
 
 ## 6. Version control conventions
 

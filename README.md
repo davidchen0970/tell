@@ -64,7 +64,7 @@ npm run build       # 前端打包
 
 ## 設定
 
-可調的 3 個值都在 `.env`（從 `.env.example` 複製），由 `npm run dev:server` 以
+可調的 6 個值都在 `.env`（從 `.env.example` 複製），由 `npm run dev:server` 以
 Node 原生的 `--env-file-if-exists` 載入：
 
 | 變數 | 生效於 |
@@ -72,12 +72,15 @@ Node 原生的 `--env-file-if-exists` 載入：
 | `PORT` | 伺服端監聽的連接埠，也是開發代理的預設目標 |
 | `ALLOWED_ORIGINS` | 可連線的來源白名單，逗號分隔 |
 | `WS_PROXY_TARGET` | 只在要把開發代理指到別台伺服端時需要 |
-| `DB_PATH` | 歷史與序號存放的 SQLite 檔案；設成 `:memory:` 就只活在這個進程 |
+| `DB_PATH` | 歷史、序號、驗證碼與憑證共用的 SQLite 檔案；設成 `:memory:` 就只活在這個進程 |
+| `MAIL_TRANSPORT` | 信件傳輸方式，目前只有 `log`；填別的會直接拒絕啟動 |
+| `SESSION_SECURE_COOKIE` | 設成 `1` 才給憑證加上 `Secure`。本地是 http，預設不加 |
 
 連線路徑刻意不開放設定。它必須同時被前端、開發代理與伺服端同意，3 邊各讀 1 份
 環境變數遲早分叉——分叉的症狀是頁面永遠卡在「連線中」，而 3 邊各自看起來都正確。
 它的唯一來源是 `shared/protocol.ts` 的 `WS_PATH`，`tests/config.test.ts` 斷言代理
-用的就是這一個值。
+用的就是這一個值。驗證用的 4 條路徑同理，也共用 `WS_PROXY_TARGET` 這 1 個目標，只差在前綴
+前綴換成 `http`。
 
 ## 提交慣例
 

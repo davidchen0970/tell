@@ -196,7 +196,12 @@ function isMember(value: unknown): value is Member {
   if (!isRecord(value)) {
     return false;
   }
-  return isString(value['id']) && isString(value['name']) && isNumber(value['joinedAt']);
+  return (
+    isString(value['id']) &&
+    isString(value['name']) &&
+    isNumber(value['joinedAt']) &&
+    (value['verified'] === undefined || value['verified'] === true)
+  );
 }
 
 function isMemberList(value: unknown): value is Member[] {

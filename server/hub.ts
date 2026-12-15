@@ -26,6 +26,7 @@ export const CLOSE_GOING_AWAY = 1001;
 export const CLOSE_POLICY_VIOLATION = 1008;
 
 const NAME_COLLISION_LIMIT = 50;
+const ACCOUNT_PREFIX = 'account:';
 
 export interface SocketLike {
   readonly readyState: number;
@@ -35,18 +36,31 @@ export interface SocketLike {
   ping(): void;
 }
 
+export interface ConnectionIdentity {
+  address: string;
+}
+
+export interface Presence {
+  key: string;
+  member: Member;
+  verified: boolean;
+  clients: Set<HubClient>;
+}
+
 export interface HubClient {
   socket: SocketLike;
   isAlive: boolean;
   identified: boolean;
-  member: Member | null;
+  identity: ConnectionIdentity | null;
+  presence: Presence | null;
   sentStamps: number[];
 }
 
 export interface Hub {
   readonly epoch: Epoch;
   readonly history: History;
-  add(socket: SocketLike): HubClient;
+  add(socket: SocketLike, identity?: ConnectionIdentity): HubClient;
+  connections(): number;
   ingest(client: HubClient, raw: string): void;
   markAlive(client: HubClient): void;
   sweep(): void;
@@ -64,7 +78,7 @@ export interface HubOptions {
 }
 
 function identityOf(client: HubClient): Member | null {
-  return client.identified ? client.member : null;
+  return client.identified && client.presence !== null ? client.presence.member : null;
 }
 
 export function createHub(options: HubOptions): Hub {
@@ -79,9 +93,11 @@ export function createHub(options: HubOptions): Hub {
     });
 
   const clients = new Map<SocketLike, HubClient>();
+  const presences = new Map<string, Presence>();
   const helloTimers = new Map<SocketLike, () => void>();
   const history = options.history ?? createHistory(epoch);
   let issuedMembers = 0;
+  let issuedAnonymous = 0;
 
   function send(client: HubClient, message: ServerMessage): void {
     deliver(client, JSON.stringify(message));
@@ -121,11 +137,8 @@ export function createHub(options: HubOptions): Hub {
 
   function members(): Member[] {
     const list: Member[] = [];
-    for (const client of clients.values()) {
-      const member = identityOf(client);
-      if (member !== null) {
-        list.push(member);
-      }
+    for (const presence of presences.values()) {
+      list.push(presence.member);
     }
     return list.sort((a, b) => a.joinedAt - b.joinedAt);
   }
@@ -177,16 +190,18 @@ export function createHub(options: HubOptions): Hub {
       return;
     }
 
-    issuedMembers += 1;
-    const member: Member = {
-      id: `m${String(issuedMembers)}`,
-      name: resolveName(message.name),
-      joinedAt: now(),
-    };
-    client.member = member;
+    const key = client.identity === null
+      ? `anon:${String(issuedAnonymous += 1)}`
+      : `account:${client.identity.address}`;
+    const existing = presences.get(key);
+    const sharing = existing !== undefined;
+    const presence = existing ?? newPresence(key, message.name);
+    client.presence = presence;
+    presence.clients.add(client);
     client.identified = true;
 
     const window = windowFor(message);
+    const member = presence.member;
     send(client, {
       type: 'welcome',
       epoch,
@@ -196,7 +211,24 @@ export function createHub(options: HubOptions): Hub {
       history: window.entries,
       serverTime: now(),
     });
+    if (sharing) {
+      return;
+    }
     announce('joined', `${member.name} 進入了房間`, client);
+  }
+
+  function newPresence(key: string, requested: string): Presence {
+    const verified = key.startsWith(ACCOUNT_PREFIX);
+    issuedMembers += 1;
+    const member: Member = {
+      id: `m${String(issuedMembers)}`,
+      name: resolveName(requested),
+      joinedAt: now(),
+      ...(verified ? { verified: true as const } : {}),
+    };
+    const presence: Presence = { key, member, verified, clients: new Set<HubClient>() };
+    presences.set(key, presence);
+    return presence;
   }
 
   function allowSend(client: HubClient): boolean {
@@ -261,12 +293,13 @@ export function createHub(options: HubOptions): Hub {
     applyPing(client);
   }
 
-  function add(socket: SocketLike): HubClient {
+  function add(socket: SocketLike, identity?: ConnectionIdentity): HubClient {
     const client: HubClient = {
       socket,
       isAlive: true,
       identified: false,
-      member: null,
+      identity: identity ?? null,
+      presence: null,
       sentStamps: [],
     };
     clients.set(socket, client);
@@ -307,10 +340,17 @@ export function createHub(options: HubOptions): Hub {
     if (!clients.delete(client.socket)) {
       return;
     }
-    const member = identityOf(client);
-    if (member !== null) {
-      announce('left', `${member.name} 離開了房間`, client);
+    const presence = client.presence;
+    client.presence = null;
+    if (presence === null) {
+      return;
     }
+    presence.clients.delete(client);
+    if (presence.clients.size > 0) {
+      return;
+    }
+    presences.delete(presence.key);
+    announce('left', `${presence.member.name} 離開了房間`, client);
   }
 
   function shutdown(): void {
@@ -325,6 +365,7 @@ export function createHub(options: HubOptions): Hub {
       closeWith(client, CLOSE_GOING_AWAY, '伺服器關閉');
     }
     clients.clear();
+    presences.clear();
   }
 
   return {
@@ -338,5 +379,6 @@ export function createHub(options: HubOptions): Hub {
     shutdown,
     members,
     onlineCount: () => members().length,
+    connections: () => clients.size,
   };
 }

@@ -151,6 +151,13 @@ function join(hub: Hub, tempId = 't_1', name = '小明', extra: Record<string, u
   return { socket, client };
 }
 
+function joinAs(hub: Hub, address: string, tempId = 't_1', name = '小明') {
+  const socket = new FakeSocket();
+  const client = hub.add(socket, { address });
+  hub.ingest(client, helloFrame(tempId, name));
+  return { socket, client };
+}
+
 function lastHistorySeq(hub: Hub): number {
   return seqOf(hub.history.recent().at(-1)?.id ?? 'none.0');
 }
@@ -573,6 +580,131 @@ describe('同一個人的多條連線（匿名）', () => {
 
     assert.equal(lastOf(first.socket, 'error').code, 'rate_limited');
     assert.equal(lastChat(second.socket).text, '照樣過');
+  });
+});
+
+describe('已驗證身分的在場群組', () => {
+  const ADDR = 'reader@corp.example';
+
+  it('同一帳號的第 2 條連線算同一個成員，且不再公告進入', () => {
+    const { hub } = makeHub();
+    const first = joinAs(hub, ADDR, 't_1', '小明');
+    const watcher = join(hub, 't_w', '旁觀者');
+    const before = countOf(watcher.socket, 'system');
+
+    const second = joinAs(hub, ADDR, 't_2', '小明');
+
+    assert.equal(hub.onlineCount(), 2);
+    assert.equal(hub.connections(), 3);
+    assert.equal(countOf(watcher.socket, 'system'), before);
+    assert.deepEqual(welcomeOf(second.socket).self, {
+      id: welcomeOf(first.socket).self.id,
+      tempId: 't_2',
+      name: '小明',
+    });
+  });
+
+  it('沿用成員時 hello.name 被忽略，名字由第 1 條連線決定', () => {
+    const { hub } = makeHub();
+    joinAs(hub, ADDR, 't_1', '小明');
+    const second = joinAs(hub, ADDR, 't_2', '換個名字');
+
+    assert.equal(welcomeOf(second.socket).self.name, '小明');
+  });
+
+  it('斷掉其中 1 條不公告離開，斷到最後 1 條才公告', () => {
+    const { hub } = makeHub();
+    const watcher = join(hub, 't_w', '旁觀者');
+    const first = joinAs(hub, ADDR, 't_1', '小明');
+    const second = joinAs(hub, ADDR, 't_2', '小明');
+
+    hub.drop(first.client);
+    assert.equal(countOf(watcher.socket, 'system'), 1);
+    assert.equal(hub.onlineCount(), 2);
+
+    hub.drop(second.client);
+    assert.equal(hub.onlineCount(), 1);
+    const entries = systemEntries(watcher.socket);
+    assert.equal(entries.at(-1)?.kind, 'left');
+    assert.equal(entries.at(-1)?.text, '小明 離開了房間');
+  });
+
+  it('已驗證成員帶 1 個 verified，匿名成員根本沒有這個欄位', () => {
+    const { hub } = makeHub();
+    const verified = joinAs(hub, ADDR, 't_1', '小明');
+    const anonymous = join(hub, 't_2', '小美');
+
+    const roster = welcomeOf(anonymous.socket).members;
+    const mine = roster.find((member) => member.name === '小明');
+    const theirs = roster.find((member) => member.name === '小美');
+    assert.equal(mine?.verified, true);
+    assert.equal(Object.prototype.hasOwnProperty.call(theirs ?? {}, 'verified'), false);
+    assert.equal(welcomeOf(verified.socket).self.name, '小明');
+  });
+
+  it('名單上不出現地址，也不出現任何帳號識別符', () => {
+    const { hub } = makeHub();
+    joinAs(hub, ADDR, 't_1', '小明');
+    const watcher = join(hub, 't_w', '旁觀者');
+    joinAs(hub, 'other@corp.example', 't_3', '小美');
+
+    const wire = JSON.stringify(watcher.socket.frames);
+    assert.equal(wire.includes('@'), false, '下行內容不該出現任何地址');
+    assert.equal(wire.includes('corp.example'), false);
+    assert.equal(wire.includes(ADDR), false);
+  });
+
+  it('2 個帳號同名還是 2 個成員，第 2 個帶後綴', () => {
+    const { hub } = makeHub();
+    joinAs(hub, ADDR, 't_1', '小明');
+    const other = joinAs(hub, 'other@corp.example', 't_2', '小明');
+
+    assert.equal(hub.onlineCount(), 2);
+    assert.equal(welcomeOf(other.socket).self.name, '小明 (2)');
+  });
+
+  it('同一個人未驗證的舊連線仍算另 1 個成員', () => {
+    const { hub } = makeHub();
+    const anonymous = join(hub, 't_1', '小明');
+    const verified = joinAs(hub, ADDR, 't_1', '小明');
+
+    assert.equal(hub.onlineCount(), 2);
+    assert.notEqual(welcomeOf(anonymous.socket).self.id, welcomeOf(verified.socket).self.id);
+  });
+
+  it('已驗證成員走光後名字釋放，後來者拿得到原名', () => {
+    const { hub } = makeHub();
+    const first = joinAs(hub, ADDR, 't_1', '小明');
+    hub.drop(first.client);
+
+    assert.equal(welcomeOf(join(hub, 't_2', '小明').socket).self.name, '小明');
+  });
+
+  it('同一帳號的 2 條連線共用速限之外的身分，但額度仍各算各的', () => {
+    const { hub } = makeHub();
+    const first = joinAs(hub, ADDR, 't_1', '小明');
+    const second = joinAs(hub, ADDR, 't_2', '小明');
+
+    for (let index = 0; index < RATE_LIMIT_MAX_MESSAGES; index += 1) {
+      hub.ingest(first.client, chatFrame(`第${String(index)}則`, `c${String(index)}`));
+    }
+    hub.ingest(first.client, chatFrame('超額', 'c_over'));
+    hub.ingest(second.client, chatFrame('照樣過', 'c_other'));
+
+    assert.equal(lastOf(first.socket, 'error').code, 'rate_limited');
+    assert.equal(lastChat(second.socket).text, '照樣過');
+  });
+
+  it('已驗證成員的訊息記在同一個 senderId 下', () => {
+    const { hub } = makeHub();
+    const first = joinAs(hub, ADDR, 't_1', '小明');
+    const second = joinAs(hub, ADDR, 't_2', '小明');
+
+    hub.ingest(first.client, chatFrame('從筆電', 'c1'));
+    hub.ingest(second.client, chatFrame('從手機', 'c2'));
+
+    const ids = chatEntries(second.socket).map((entry) => entry.senderId);
+    assert.deepEqual(ids, [welcomeOf(first.socket).self.id, welcomeOf(first.socket).self.id]);
   });
 });
 
