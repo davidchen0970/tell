@@ -88,7 +88,7 @@ const TRANSCRIBED = [
   },
   { rule: /[0-9][0-9,]* 項全綠/g, why: 'npm run status produces the test counts' },
   {
-    rule: /約 [0-9][0-9,]* ?(ms|毫秒)\b/g,
+    rule: /約 [0-9][0-9,]* ?(?:ms\b|毫秒)/g,
     why: 'a measured duration moves with the machine; run the command to quote one, design constants are exempt',
   },
 ];
@@ -282,6 +282,16 @@ function scanLines(lines, path) {
     }
     if (!isMarkdown) {
       return;
+    }
+
+    if (!isFence && /^#{1,6} .*#{1,6} /.test(line)) {
+      report(
+        lineNumber,
+        'malformed heading',
+        line.trim().slice(0, 56),
+        'a heading line carrying a 2nd heading marker renders as 1 heading with markdown noise '
+        + 'inside it, and a guard that counts heading lines cannot see 2 markers on 1 line',
+      );
     }
 
     COMMIT_HASH.lastIndex = 0;
