@@ -21,6 +21,8 @@ export const ROOM_HANDLE_BYTES = 8;
 
 export const SYSTEM_ROOM_HANDLE = 'system';
 
+export const SYSTEM_ROOM_NAME = '公共大廳';
+
 export const ROOM_QUERY_PARAM = 'room';
 
 export const ROOM_PATH_PREFIX = '/rooms';

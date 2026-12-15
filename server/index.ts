@@ -29,6 +29,7 @@ import {
   SESSION_TTL_MS,
   SERVER_PING_INTERVAL_MS,
   SYSTEM_ROOM_HANDLE,
+  SYSTEM_ROOM_NAME,
   VERIFY_CONFIRM_PATH,
   VERIFY_REQUEST_PATH,
   VERIFY_SESSION_PATH,
@@ -134,7 +135,7 @@ const DB_PATH = readDbPath();
 const db = openDatabase(DB_PATH);
 const migration = migrateHistoryToRooms(db, { databasePath: DB_PATH });
 const rooms = openRooms(db);
-rooms.ensureSystem(SYSTEM_ROOM_HANDLE, '公共大廳');
+rooms.ensureSystem(SYSTEM_ROOM_HANDLE, SYSTEM_ROOM_NAME);
 const histories = openHistoryRegistry(db);
 const roomHubs = openRoomHubs({
   histories,

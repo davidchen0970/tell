@@ -12,6 +12,7 @@ import type { ChildProcess } from 'node:child_process';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import WebSocket from 'ws';
 import { parseServerMessage } from '../../shared/validate.ts';
+import { personSource, storePerson, SEED_CODE, SEED_PASSWORD } from './fixtures.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
 export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -44,9 +45,6 @@ export interface SeededStore {
   cookie(index: number): string;
   dispose(): void;
 }
-
-const SEED_CODE = '424242';
-export const SEED_PASSWORD = 'seed-passphrase-24680';
 
 export async function seedPersonOn(
   db: ReturnType<typeof openDatabase>,
@@ -87,7 +85,7 @@ export async function seededStore(people = 40): Promise<SeededStore> {
   const tokens: string[] = [];
 
   for (let index = 0; index < people; index += 1) {
-    tokens.push(await seedPersonOn(db, `seed${String(index)}@e2e.test`, `10.0.${String(index >> 7)}.${String(index & 127)}`));
+    tokens.push(await seedPersonOn(db, storePerson(index), personSource(index)));
   }
   db.close();
 

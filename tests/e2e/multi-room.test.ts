@@ -7,6 +7,7 @@ import {
   DEV_SAME_MACHINE_ORIGINS,
   ROOM_QUERY_PARAM,
   SYSTEM_ROOM_HANDLE,
+  SYSTEM_ROOM_NAME,
   WS_PATH,
 } from '../../shared/protocol.ts';
 import { openDatabase } from '../../server/database.ts';
@@ -23,13 +24,14 @@ import {
   waitHealthy,
 } from './support.ts';
 import type { Client, ManagedServer, SeededStore } from './support.ts';
+import { passphraseFor, person, witnessPerson, witnessSource } from './fixtures.ts';
 import type { RejectMessage, ServerMessage } from '../../shared/protocol.ts';
 
 const ORIGIN = DEV_SAME_MACHINE_ORIGINS[0] ?? 'http://127.0.0.1:5173';
-const WITNESS_PASSWORD = 'multi-room-passphrase-24680';
-const OWNER = 'owner.e2e@corp.example';
-const GUEST = 'guest.e2e@corp.example';
-const STRANGER = 'stranger.e2e@corp.example';
+const WITNESS_PASSWORD = passphraseFor('witness');
+const OWNER = person('ownerE2e');
+const GUEST = person('guestE2e');
+const STRANGER = person('strangerE2e');
 const LINK_ROOM = 'seed-link';
 const PRIVATE_ROOM = 'seed-invite';
 
@@ -91,7 +93,7 @@ before(async () => {
   );
 
   for (let index = 0; index < 12; index += 1) {
-    tokens.push(await seedPersonOn(seeded, `witness${String(index)}@e2e.test`, `10.1.0.${String(index)}`));
+    tokens.push(await seedPersonOn(seeded, witnessPerson(index), witnessSource(index)));
   }
 
   const port = await freePort();
@@ -114,7 +116,7 @@ describe('end-to-end: the room is chosen when the connection is made', () => {
     const welcome = await client.hello('t_named', '大廳客');
 
     assert.equal(welcome.self.name, '大廳客');
-    assert.equal(welcome.roomName, '公共大廳', 'the header has to say which room this is, not the handle');
+    assert.equal(welcome.roomName, SYSTEM_ROOM_NAME, 'the header has to say which room this is, not the handle');
     client.terminate();
   });
 

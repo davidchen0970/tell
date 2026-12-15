@@ -10,22 +10,24 @@ import {
   ROOM_RENAME_PATH,
   ROOMS_PATH,
   ROOM_UNINVITE_PATH,
+  SYSTEM_ROOM_NAME,
   WS_PATH,
 } from '../../shared/protocol.ts';
 import type { ServerMessage } from '../../shared/protocol.ts';
 import { RoomClient, codeFromLog, createClient, freePort, startServer, stopServer, waitHealthy } from './support.ts';
 import type { Client, ManagedServer } from './support.ts';
+import { passphraseFor, person } from './fixtures.ts';
 
 const ORIGIN = DEV_SAME_MACHINE_ORIGINS[0] ?? 'http://127.0.0.1:5173';
-const OWNER = 'api.owner@corp.example';
-const VISITOR = 'api.visitor@corp.example';
+const OWNER = person('apiOwner');
+const VISITOR = person('apiVisitor');
 
 let server: ManagedServer | null = null;
 let base = '';
 let wsBase = '';
 
 const signedIn = new Map<string, Client>();
-const SEED_PASSWORD = 'room-api-passphrase-24680';
+const SEED_PASSWORD = passphraseFor('roomApi');
 
 async function signIn(address: string): Promise<Client> {
   const known = signedIn.get(address);
@@ -122,7 +124,7 @@ describe('end-to-end: the room list is behind signing in', () => {
     assert.equal(list.status, 200);
     const body = list.body as RoomList;
 
-    assert.deepEqual(body.public.map((room) => room.name), ['公共大廳'], 'the system room is the only public room so far');
+    assert.deepEqual(body.public.map((room) => room.name), [SYSTEM_ROOM_NAME], 'the system room is the only public room so far');
     assert.deepEqual(body.mine, [], 'looking at a list is not the same as having entered');
     assert.equal(JSON.stringify(body).includes(VISITOR), false, 'the list must not echo an address back');
   });
@@ -150,7 +152,7 @@ describe('end-to-end: creating a room', () => {
     const list = (await owner.send('GET', ROOMS_PATH)).body as RoomList;
     assert.deepEqual(
       list.public.map((room) => `${room.name}:${String(room.members)}`),
-      ['產品討論:1', '公共大廳:0'],
+      ['產品討論:1', `${SYSTEM_ROOM_NAME}:0`],
       'the list floats the rooms with people in them to the top, which is the rule the home page shows',
     );
     assert.deepEqual(list.mine.map((room) => room.name), ['產品討論', '連結間', '受邀間']);
@@ -230,15 +232,15 @@ describe('end-to-end: entering, leaving and inviting', () => {
   });
 
   it('keeps an invitation separate from a visit, so the owner is never told they invited a stranger', async () => {
-    const stranger = await signIn('api.stranger@corp.example');
+    const stranger = await signIn(person('apiStranger'));
     const visited = await enter(stranger, publicHandle, '闖空的');
     const afterVisit = (await owner.send('GET', ROOMS_PATH)).body as RoomList;
     const room = afterVisit.mine.find((candidate) => candidate.handle === publicHandle);
     assert.deepEqual(room?.pendingInvites, [], 'the visitor was written up as an invitee');
     visited.terminate();
 
-    const invited = await owner.send('POST', ROOM_INVITE_PATH, { handle: inviteHandle, address: 'api.stranger@corp.example' });
-    assert.deepEqual(invited.body, { pending: ['api.stranger@corp.example'] });
+    const invited = await owner.send('POST', ROOM_INVITE_PATH, { handle: inviteHandle, address: person('apiStranger') });
+    assert.deepEqual(invited.body, { pending: [person('apiStranger')] });
 
     const inTheInviteRoom = await enter(stranger, inviteHandle, '受邀的');
     const afterAccept = (await owner.send('GET', ROOMS_PATH)).body as RoomList;
@@ -251,11 +253,11 @@ describe('end-to-end: entering, leaving and inviting', () => {
   });
 
   it('refuses to let a non-owner change the invitation list', async () => {
-    assert.deepEqual(only(await visitor.send('POST', ROOM_INVITE_PATH, { handle: inviteHandle, address: 'x@corp.example' })), {
+    assert.deepEqual(only(await visitor.send('POST', ROOM_INVITE_PATH, { handle: inviteHandle, address: person('x') })), {
       status: 403,
       body: { ok: false, reason: 'not_owner' },
     });
-    assert.equal((await owner.send('POST', ROOM_UNINVITE_PATH, { handle: inviteHandle, address: 'api.stranger@corp.example' })).status, 200);
+    assert.equal((await owner.send('POST', ROOM_UNINVITE_PATH, { handle: inviteHandle, address: person('apiStranger') })).status, 200);
   });
 });
 
@@ -270,7 +272,7 @@ describe('end-to-end: deactivating a room empties it in front of everybody', () 
   });
 
   it('shows the reason inside the room, then removes the people, and says how many left', async () => {
-    const dweller = await enter(await signIn('api.dweller@corp.example'), handle, '房裡的人');
+    const dweller = await enter(await signIn(person('apiDweller')), handle, '房裡的人');
     await dweller.waitFor((frame) => frame.type === 'welcome');
     const beforeHealth = await health();
     assert.equal(beforeHealth.rooms >= 1, true);

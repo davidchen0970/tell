@@ -13,9 +13,10 @@ import {
 } from '../../shared/protocol.ts';
 import { codeFromLog, createClient, freePort, RoomClient, startServer, stopServer, waitHealthy } from './support.ts';
 import type { Client, ManagedServer, Reply } from './support.ts';
+import { passphraseFor, person, WRONG_PASSPHRASE } from './fixtures.ts';
 
-const ADMIN_ADDRESS = 'chief@corp.example';
-const CHIEF_PASSWORD = 'chief-turbo-4242';
+const ADMIN_ADDRESS = person('chief');
+const CHIEF_PASSWORD = passphraseFor('chief');
 
 let server: ManagedServer | null = null;
 let base = '';
@@ -75,7 +76,7 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
       role: 'admin',
     });
 
-    const member = await verifiedClient('plain@corp.example');
+    const member = await verifiedClient(person('plain'));
     assert.deepEqual(bodyOf(await member.send('GET', VERIFY_SESSION_PATH)), {
       verified: true,
       passwordSet: false,
@@ -109,13 +110,13 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
   });
 
   it('a wrong password, an unregistered address and an account without a password answer identically', async () => {
-    const noPassword = await verifiedClient('nopass@corp.example');
+    const noPassword = await verifiedClient(person('nopass'));
     assert.equal(bodyOf(await noPassword.send('GET', VERIFY_SESSION_PATH)).verified, true);
 
     const attempts = await Promise.all([
-      loginWith(ADMIN_ADDRESS, 'wrong-but-long-enough'),
-      loginWith('nobody@corp.example', 'wrong-but-long-enough'),
-      loginWith('nopass@corp.example', 'wrong-but-long-enough'),
+      loginWith(ADMIN_ADDRESS, WRONG_PASSPHRASE),
+      loginWith(person('nobody'), WRONG_PASSPHRASE),
+      loginWith(person('nopass'), WRONG_PASSPHRASE),
     ]);
 
     for (const attempt of attempts) {
@@ -125,7 +126,7 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
   });
 
   it('a weak password is answered with its own reason, which is not the generic malformed answer', async () => {
-    const client = await verifiedClient('weak@corp.example');
+    const client = await verifiedClient(person('weak'));
     const short = await setPasswordOf(client, 'short');
     assert.equal(short.status, 400);
     assert.deepEqual(short.body, { verified: false, reason: 'weak_password' });
@@ -136,15 +137,15 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
   });
 
   it('changing a password proves the previous one and signs the other browsers out', async () => {
-    const laptop = await verifiedClient('change@corp.example');
-    assert.equal((await setPasswordOf(laptop, 'first-turbo-0001')).status, 200);
+    const laptop = await verifiedClient(person('change'));
+    assert.equal((await setPasswordOf(laptop, passphraseFor('changeFirst'))).status, 200);
 
     const phone = fresh();
     assert.equal(
       (
         await phone.send('POST', ACCOUNT_LOGIN_PATH, {
-          address: 'change@corp.example',
-          password: 'first-turbo-0001',
+          address: person('change'),
+          password: passphraseFor('changeFirst'),
         })
       ).status,
       200,
@@ -152,32 +153,32 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
 
     const unproved = await laptop.send('POST', ACCOUNT_PASSWORD_PATH, {
       currentPassword: 'not-the-current-one',
-      newPassword: 'second-turbo-0002',
+      newPassword: passphraseFor('changeSecond'),
     });
     assert.equal(unproved.status, 403);
     assert.deepEqual(unproved.body, { verified: false, reason: 'invalid_credentials' });
 
     const changed = await laptop.send('POST', ACCOUNT_PASSWORD_PATH, {
-      currentPassword: 'first-turbo-0001',
-      newPassword: 'second-turbo-0002',
+      currentPassword: passphraseFor('changeFirst'),
+      newPassword: passphraseFor('changeSecond'),
     });
     assert.deepEqual(changed.body, { verified: true, passwordSet: true, revokedSessions: 1 });
 
-    const oldPassword = await loginWith('change@corp.example', 'first-turbo-0001');
+    const oldPassword = await loginWith(person('change'), passphraseFor('changeFirst'));
     assert.equal(oldPassword.status, 403, 'the old password stops working everywhere, not only here');
     assert.deepEqual(bodyOf(await phone.send('GET', VERIFY_SESSION_PATH)), { verified: false });
   });
 
   it('the guess budget closes after the last allowed failure and refuses even the right password', async () => {
-    const client = await verifiedClient('budget@corp.example');
-    assert.equal((await setPasswordOf(client, 'budget-turbo-0003')).status, 200);
+    const client = await verifiedClient(person('budget'));
+    assert.equal((await setPasswordOf(client, passphraseFor('budget'))).status, 200);
 
     for (let press = 0; press < LOGIN_MAX_FAILURES; press += 1) {
-      const attempt = await loginWith('budget@corp.example', 'wrong-but-long-enough');
+      const attempt = await loginWith(person('budget'), WRONG_PASSPHRASE);
       assert.deepEqual(attempt.body, { verified: false, reason: 'invalid_credentials' });
     }
 
-    const locked = await loginWith('budget@corp.example', 'budget-turbo-0003');
+    const locked = await loginWith(person('budget'), passphraseFor('budget'));
     assert.equal(locked.status, 429);
     const body = bodyOf(locked);
     assert.equal(body.reason, 'rate_limited');
@@ -185,11 +186,11 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
   });
 
   it('only an administrator can reset, and a reset kills the password and every credential', async () => {
-    const target = await verifiedClient('reset@corp.example');
-    assert.equal((await setPasswordOf(target, 'reset-turbo-0004')).status, 200);
+    const target = await verifiedClient(person('reset'));
+    assert.equal((await setPasswordOf(target, passphraseFor('resetTarget'))).status, 200);
 
-    const notAdmin = await verifiedClient('plain2@corp.example');
-    const refused = await notAdmin.send('POST', ACCOUNT_ADMIN_RESET_PATH, { address: 'reset@corp.example' });
+    const notAdmin = await verifiedClient(person('plain2'));
+    const refused = await notAdmin.send('POST', ACCOUNT_ADMIN_RESET_PATH, { address: person('reset') });
     assert.equal(refused.status, 403);
     assert.deepEqual(refused.body, { verified: false, reason: 'forbidden' });
 
@@ -200,28 +201,28 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
       ).status,
       200,
     );
-    const reset = await chief.send('POST', ACCOUNT_ADMIN_RESET_PATH, { address: 'reset@corp.example' });
+    const reset = await chief.send('POST', ACCOUNT_ADMIN_RESET_PATH, { address: person('reset') });
     assert.equal(reset.status, 200);
     assert.deepEqual(bodyOf(reset), { cleared: true, revoked: 1 });
 
     assert.deepEqual(bodyOf(await target.send('GET', VERIFY_SESSION_PATH)), { verified: false });
     assert.equal(
-      (await loginWith('reset@corp.example', 'reset-turbo-0004')).status,
+      (await loginWith(person('reset'), passphraseFor('resetTarget'))).status,
       403,
       'the account has to pass a code again before it can set a password',
     );
   });
 
   it('the credential list marks the one in hand and shows no secret', async () => {
-    const laptop = await verifiedClient('devices@corp.example');
-    assert.equal((await setPasswordOf(laptop, 'devices-turbo-0005')).status, 200);
+    const laptop = await verifiedClient(person('devices'));
+    assert.equal((await setPasswordOf(laptop, passphraseFor('devices'))).status, 200);
 
     const phone = fresh();
     assert.equal(
       (
         await phone.send('POST', ACCOUNT_LOGIN_PATH, {
-          address: 'devices@corp.example',
-          password: 'devices-turbo-0005',
+          address: person('devices'),
+          password: passphraseFor('devices'),
         })
       ).status,
       200,
@@ -252,7 +253,7 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
   });
 
   it('revoking a listed credential kills that one and leaves the others working', async () => {
-    const laptop = await verifiedClient('devices@corp.example');
+    const laptop = await verifiedClient(person('devices'));
     const entries = (bodyOf(await laptop.send('GET', ACCOUNT_SESSIONS_PATH)).sessions ?? []) as Array<
       Record<string, unknown>
     >;
@@ -269,8 +270,8 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
     assert.equal(
       (
         await kickedOut.send('POST', ACCOUNT_LOGIN_PATH, {
-          address: 'devices@corp.example',
-          password: 'devices-turbo-0005',
+          address: person('devices'),
+          password: passphraseFor('devices'),
         })
       ).status,
       200,
@@ -279,7 +280,7 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
   });
 
   it('revoking the credential in hand says so, so the page can stop believing it is signed in', async () => {
-    const laptop = await verifiedClient('devices@corp.example');
+    const laptop = await verifiedClient(person('devices'));
     const mine = (bodyOf(await laptop.send('GET', ACCOUNT_SESSIONS_PATH)).sessions ?? []) as Array<
       Record<string, unknown>
     >;
@@ -294,8 +295,8 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
     assert.equal(
       (
         await owner.send('POST', ACCOUNT_LOGIN_PATH, {
-          address: 'devices@corp.example',
-          password: 'devices-turbo-0005',
+          address: person('devices'),
+          password: passphraseFor('devices'),
         })
       ).status,
       200,
@@ -306,7 +307,7 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
     >;
     const stolen = mine[0]?.handle;
 
-    const peer = await verifiedClient('peer@corp.example');
+    const peer = await verifiedClient(person('peer'));
     const refused = await peer.send('POST', ACCOUNT_SESSION_REVOKE_PATH, { handle: stolen });
     assert.deepEqual(refused.body, { revoked: false, current: false });
     assert.equal(bodyOf(await owner.send('GET', VERIFY_SESSION_PATH)).verified, true);
@@ -362,7 +363,7 @@ describe('end-to-end: the nickname belongs to the account', () => {
     const code = await codeFromLog(nicknameServer?.logs ?? [], address);
     const confirmed = await client.send('POST', '/verify/confirm', { address, code });
     assert.deepEqual(confirmed.body, { verified: true, passwordRequired: true });
-    const withPassword = await client.send('POST', '/account/password', { newPassword: 'nickname-suite-24680' });
+    const withPassword = await client.send('POST', '/account/password', { newPassword: passphraseFor('nickname') });
     assert.equal(withPassword.status, 200, `${address} could not set its seed password`);
     return client;
   }
@@ -377,7 +378,7 @@ describe('end-to-end: the nickname belongs to the account', () => {
   });
 
   it('keeps the name across sessions, which is the whole point of owning it on the account', async () => {
-    const me = await signedIn('name.owner@corp.example');
+    const me = await signedIn(person('nameOwner'));
     const set = await me.send('POST', ACCOUNT_NICKNAME_PATH, { name: '  老張  ' });
     assert.deepEqual(set.body, { nickname: '老張' }, 'the answer carries the stored name, not what was typed');
 
@@ -390,7 +391,7 @@ describe('end-to-end: the nickname belongs to the account', () => {
   });
 
   it('shows the account name in the room even when the connection asks for another one', async () => {
-    const me = await signedIn('room.name@corp.example');
+    const me = await signedIn(person('roomName'));
     assert.deepEqual((await me.send('POST', ACCOUNT_NICKNAME_PATH, { name: '帳號名' })).body, { nickname: '帳號名' });
 
     const address = `${nicknameBase.replace('http', 'ws')}${WS_PATH}`;

@@ -20,13 +20,14 @@ import {
   RoomClient,
   seededStore,
   seedPersonOn,
-  SEED_PASSWORD,
   SESSION_COOKIE,
   startServer,
   stopServer,
   waitHealthy,
 } from './support.ts';
 import type { ManagedServer, SeededStore } from './support.ts';
+import { passphraseFor, person, proxyPerson, proxySource, runTag, SEED_PASSWORD, storePerson, uniqueText } from './fixtures.ts';
+
 import { devProxy, httpTargetOf } from '../../vite.config.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
@@ -63,11 +64,11 @@ async function devServerCookie(withPassword = true): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const db = openDatabase(dbPath);
     try {
-      const runId = `${String(Date.now().toString(36))}${String(seedSuffix += 1)}`;
+      const runId = `${runTag()}${String(seedSuffix += 1)}`;
       return `${SESSION_COOKIE}=${await seedPersonOn(
         db,
-        `proxy.${runId}@e2e.test`,
-        `test-proxy-${runId}`,
+        proxyPerson(runId),
+        proxySource(runId),
         withPassword ? SEED_PASSWORD : null,
       )}`;
     } catch (error) {
@@ -94,8 +95,6 @@ async function missingProxyDependency(): Promise<string | undefined> {
   return undefined;
 }
 
-const tag = (label: string): string =>
-  `${label}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 describe('end-to-end: 2 real connections receive one another', () => {
   let server: ManagedServer | null = null;
@@ -103,7 +102,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
   let wsUrl = '';
   let issuedPeople = 0;
 
-  function person(): RoomClient {
+  function connected(): RoomClient {
     const cookie = store?.cookie(issuedPeople) ?? '';
     issuedPeople += 1;
     return new RoomClient(wsUrl, undefined, { cookie });
@@ -123,12 +122,12 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('sending works in both directions, and both sides see the same message id', async () => {
-    const a = person();
-    const b = person();
+    const a = connected();
+    const b = connected();
     await a.hello('t_a', '甲');
     await b.hello('t_b', '乙');
 
-    const text = tag('甲到乙');
+    const text = uniqueText('甲到乙');
     a.sendText('m_a1', text);
 
     const atB = await b.waitFor((frame) => frame.type === 'chat' && frame.entry.text === text);
@@ -138,7 +137,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
     assert.equal(atB.entry.id, atA.entry.id);
     assert.equal(atB.entry.senderName, '甲');
 
-    const reply = tag('乙到甲');
+    const reply = uniqueText('乙到甲');
     b.sendText('m_b1', reply);
     assert.notStrictEqual(
       await a.waitFor((frame) => frame.type === 'chat' && frame.entry.text === reply),
@@ -150,10 +149,10 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('the joined and left announcements go only to the other members', async () => {
-    const first = person();
+    const first = connected();
     await first.hello('t_first', '先來者');
 
-    const second = person();
+    const second = connected();
     const secondWelcome = await second.hello('t_second', '後來者');
     assert.equal(secondWelcome.members.length, 2);
 
@@ -174,12 +173,12 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('after reconnecting only the part that was not received is replayed', async () => {
-    const anchor = person();
+    const anchor = connected();
     const anchorWelcome = await anchor.hello('t_anchor', '常駐者');
 
-    const flaky = person();
+    const flaky = connected();
     await flaky.hello('t_flaky', '浮動者');
-    const beforeText = tag('斷線前');
+    const beforeText = uniqueText('斷線前');
     anchor.sendText('f1', beforeText);
     const seen = await flaky.waitFor((frame) => frame.type === 'chat' && frame.entry.text === beforeText);
     assert.ok(seen !== null && seen.type === 'chat');
@@ -188,11 +187,11 @@ describe('end-to-end: 2 real connections receive one another', () => {
     flaky.terminate();
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    const duringText = tag('斷線期間');
+    const duringText = uniqueText('斷線期間');
     anchor.sendText('f2', duringText);
     await anchor.waitFor((frame) => frame.type === 'chat' && frame.entry.text === duringText);
 
-    const back = person();
+    const back = connected();
     const welcome = await back.hello('t_flaky', '浮動者', {
       knownEpoch: anchorWelcome.epoch,
       knownSeq,
@@ -212,7 +211,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('a binary frame is closed with 1003', async () => {
-    const client = person();
+    const client = connected();
     await client.hello('t_bin', '二進位');
     client.sendBinary('這不是 JSON');
 
@@ -220,7 +219,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('past the transport frame ceiling the transport layer closes the line directly', async () => {
-    const client = person();
+    const client = connected();
     await client.hello('t_big', '超大者');
     client.sendRaw(JSON.stringify({ type: 'chat', clientMsgId: 'big', text: 'a'.repeat(40_000) }));
 
@@ -228,10 +227,10 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('flooding hits the rate limit, and the rejection brings clientMsgId back', async () => {
-    const client = person();
+    const client = connected();
     await client.hello('t_spam', '洗版者');
     for (let index = 0; index < 40; index += 1) {
-      client.sendText(`s${String(index)}`, tag('刷'));
+      client.sendText(`s${String(index)}`, uniqueText('刷'));
     }
 
     const rejected = await client.waitFor((frame) => frame.type === 'error' && frame.code === 'rate_limited');
@@ -241,15 +240,15 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('one person being rate limited does not stop anyone else from sending', async () => {
-    const noisy = person();
-    const quiet = person();
+    const noisy = connected();
+    const quiet = connected();
     await noisy.hello('t_noisy', '吵的人');
     await quiet.hello('t_quiet', '安靜的人');
     for (let index = 0; index < 45; index += 1) {
-      noisy.sendText(`n${String(index)}`, tag('刷'));
+      noisy.sendText(`n${String(index)}`, uniqueText('刷'));
     }
 
-    const mine = tag('我還發得出去');
+    const mine = uniqueText('我還發得出去');
     quiet.sendText('q1', mine);
     assert.notStrictEqual(
       await quiet.waitFor((frame) => frame.type === 'chat' && frame.entry.text === mine),
@@ -272,7 +271,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
     const welcome = await proxied.hello('t_proxy', '代理者');
     assert.equal(welcome.self.name, '代理者');
 
-    const text = tag('經代理');
+    const text = uniqueText('經代理');
     proxied.sendText('p1', text);
     const echoed = await proxied.waitFor(
       (frame) => frame.type === 'chat' && frame.entry.text === text,
@@ -305,7 +304,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
     const setThroughProxy = await fetch(`${PROXY_HTTP}/account/password`, {
       method: 'POST',
       headers: { cookie: passwordless, origin: PROXY_ORIGIN, 'content-type': 'application/json' },
-      body: JSON.stringify({ newPassword: 'proxy-passphrase-24680' }),
+      body: JSON.stringify({ newPassword: passphraseFor('proxyDoor') }),
       signal: AbortSignal.timeout(5000),
     });
     assert.equal(setThroughProxy.status, 200, 'the page cannot finish the account without this path');
@@ -372,7 +371,7 @@ describe('end-to-end: restarting with a database attached', () => {
         cookie: seeded.cookie(0),
       });
       const firstWelcome = await before.hello('t_keep', '存檔者');
-      const text = tag('重啟前');
+      const text = uniqueText('重啟前');
       before.sendText('k1', text);
       const echoed = await before.waitFor((frame) => frame.type === 'chat');
       assert.notStrictEqual(echoed, null);
@@ -403,7 +402,7 @@ describe('end-to-end: restarting with a database attached', () => {
       );
       assert.equal(replay.history[0]?.id, echoed.entry.id, 'the same message keeps the same id across a restart');
 
-      const nextText = tag('重啟後');
+      const nextText = uniqueText('重啟後');
       after.sendText('k2', nextText);
       const next = await after.waitFor(
         (frame) => frame.type === 'chat' && frame.entry.text === nextText,
@@ -481,24 +480,25 @@ describe('end-to-end: the verification endpoints', () => {
   }
 
   it('requesting answers 202, the verification code is written to the log, and confirming answers verified:true', async () => {
-    const first = await post('/verify/request', { address: 'Reader.E2E@Corp.Example' });
+    const canonical = person('readerE2e');
+    const first = await post('/verify/request', { address: canonical.toUpperCase() });
     assert.equal(first.status, 202);
     assert.equal(first.body, '');
 
-    const code = await codeFromLogs('reader.e2e@corp.example');
-    const confirmed = await post('/verify/confirm', { address: 'reader.e2e@corp.example', code });
+    const code = await codeFromLogs(canonical);
+    const confirmed = await post('/verify/confirm', { address: canonical, code });
     assert.equal(confirmed.status, 200);
     assert.deepEqual(JSON.parse(confirmed.body), { verified: true, passwordRequired: true },
       'a mailbox that has never set a password is told so, because nothing else will let it into a room');
 
-    const again = await post('/verify/confirm', { address: 'reader.e2e@corp.example', code });
+    const again = await post('/verify/confirm', { address: canonical, code });
     assert.equal(again.status, 403);
     assert.deepEqual(JSON.parse(again.body), { verified: false, reason: 'invalid_code' });
   });
 
   it('an unknown address and a wrong verification code get exactly the same response', async () => {
-    const shape = await post('/verify/confirm', { address: 'known.shape@corp.example', code: '123456' });
-    const ghost = await post('/verify/confirm', { address: 'nobody@corp.example', code: '654321' });
+    const shape = await post('/verify/confirm', { address: person('knownShape'), code: '123456' });
+    const ghost = await post('/verify/confirm', { address: person('nobody'), code: '654321' });
     assert.deepEqual(ghost, shape);
     assert.equal(shape.status, 403);
   });
@@ -510,7 +510,7 @@ describe('end-to-end: the verification endpoints', () => {
     const badAddress = await post('/verify/request', { address: 'plain' });
     assert.equal(badAddress.status, 400);
 
-    const wrongOrigin = await post('/verify/request', { address: 'x@corp.example' }, { origin: 'http://evil.example' });
+    const wrongOrigin = await post('/verify/request', { address: person('x') }, { origin: 'http://evil.example' });
     assert.equal(wrongOrigin.status, 403);
 
     const viaGet = await fetch(`${base}/verify/request`, { method: 'GET', signal: AbortSignal.timeout(5000) });
@@ -518,7 +518,7 @@ describe('end-to-end: the verification endpoints', () => {
   });
 
   it('requesting the same address twice within 60 seconds answers 429', async () => {
-    const payload = { address: 'twice@corp.example' };
+    const payload = { address: person('twice') };
     assert.equal((await post('/verify/request', payload)).status, 202);
     const second = await post('/verify/request', payload);
     assert.equal(second.status, 429);
@@ -531,15 +531,15 @@ describe('end-to-end: the verification endpoints', () => {
 
     const verifier = witness(1);
     await verifier.hello('t_verify', '驗證者');
-    const requested = await post('/verify/request', { address: 'in.room@corp.example' });
+    const requested = await post('/verify/request', { address: person('inRoom') });
     assert.equal(requested.status, 202);
     const confirmed = await post('/verify/confirm', {
-      address: 'in.room@corp.example',
-      code: await codeFromLogs('in.room@corp.example'),
+      address: person('inRoom'),
+      code: await codeFromLogs(person('inRoom')),
     });
     assert.equal(confirmed.status, 200);
 
-    verifier.sendText('v1', tag('驗證過後'));
+    verifier.sendText('v1', uniqueText('驗證過後'));
     const echoed = await watcher.waitFor((frame) => frame.type === 'chat');
     assert.notStrictEqual(echoed, null);
 
@@ -613,7 +613,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
     credentialStore?.dispose();
   });
 
-  function seededPerson(index: number, name: string): RoomClient {
+  function seededClient(index: number, name: string): RoomClient {
     const client = new RoomClient(wsUrl, undefined, { cookie: String(credentialStore?.cookie(index)) });
     void client.hello(`t_seed_${String(index)}`, name);
     return client;
@@ -683,7 +683,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
 
   async function codeSignInWithPassword(address: string): Promise<string> {
     const cookie = await cookieFor(address);
-    const set = await setPasswordWith(cookie, 'credential-suite-24680');
+    const set = await setPasswordWith(cookie, passphraseFor('credential'));
     assert.equal(set.status, 200, `${address} could not set its password`);
     return cookie;
   }
@@ -694,10 +694,10 @@ describe('end-to-end: signing in is the only way into any room', () => {
   }
 
   it('the cookie attributes the server accepts are hardcoded in the response', async () => {
-    const confirmed = await post('/verify/request', { address: 'attrs@corp.example' });
+    const confirmed = await post('/verify/request', { address: person('cookieAttrs') });
     assert.equal(confirmed.status, 202);
-    const code = await codeFromLog(server?.logs ?? [], 'attrs@corp.example');
-    const response = await post('/verify/confirm', { address: 'attrs@corp.example', code });
+    const code = await codeFromLog(server?.logs ?? [], person('cookieAttrs'));
+    const response = await post('/verify/confirm', { address: person('cookieAttrs'), code });
     const cookie = (response.headers.getSetCookie()[0] ?? '').toLowerCase();
 
     assert.equal(response.status, 200);
@@ -708,13 +708,13 @@ describe('end-to-end: signing in is the only way into any room', () => {
   });
 
   it('2 connections of the same account are only 1 person in the room', async () => {
-    const address = 'twotabs@corp.example';
+    const address = person('twotabs');
     const cookie = await codeSignInWithPassword(address);
     const watcher = new RoomClient(wsUrl, undefined, { cookie: String(credentialStore?.cookie(0)) });
-    await watcher.hello('t_watch', `旁觀者${tag('v')}`);
+    await watcher.hello('t_watch', `旁觀者${uniqueText('v')}`);
 
     const laptop = new RoomClient(wsUrl, undefined, { cookie });
-    const laptopWelcome = await laptop.hello('t_laptop', `筆電${tag('v')}`);
+    const laptopWelcome = await laptop.hello('t_laptop', `筆電${uniqueText('v')}`);
     const phone = new RoomClient(wsUrl, undefined, { cookie });
     const phoneWelcome = await phone.hello('t_phone', '手機名字不該生效');
 
@@ -743,7 +743,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
   });
 
   it('signing out closes the room, rather than downgrading the same connection to anonymous', async () => {
-    const address = 'signout@corp.example';
+    const address = person('signout');
     const cookie = await codeSignInWithPassword(address);
 
     const checking = await ask('/verify/session', 'GET', cookie);
@@ -773,8 +773,8 @@ describe('end-to-end: signing in is the only way into any room', () => {
   });
 
   it('the first page of the product is the only way in, so an unauthenticated socket never joins', async () => {
-    const name = `已登入者${tag('v')}`;
-    const joiner = seededPerson(1, name);
+    const name = `已登入者${uniqueText('v')}`;
+    const joiner = seededClient(1, name);
     const welcomeFrame = await joiner.waitFor((frame) => frame.type === 'welcome');
 
     assert.ok(welcomeFrame !== null && welcomeFrame.type === 'welcome', 'a seeded credential still opens the door');
@@ -783,7 +783,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
   });
 
   it('an account that never set a password is refused at both doors, and setting 1 opens both', async () => {
-    const address = `passwordless${tag('p')}@corp.example`;
+    const address = person('passwordless');
     const cookie = await cookieFor(address);
 
     const listed = await ask('/rooms', 'GET', cookie);
@@ -793,7 +793,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
     assert.equal(await refuse(cookie), 'password_required',
       'the real-time door must refuse the same account for the same reason');
 
-    const set = await setPasswordWith(cookie, 'first-passphrase-24680');
+    const set = await setPasswordWith(cookie, passphraseFor('passwordlessDoor'));
     assert.equal(set.status, 200);
 
     const after = await ask('/rooms', 'GET', cookie);
@@ -809,7 +809,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
   });
 
   it('leaves the way out of the password step open, because gating that is a permanent lockout', async () => {
-    const cookie = await cookieFor(`escape${tag('e')}@corp.example`);
+    const cookie = await cookieFor(person('escape'));
 
     assert.deepEqual(
       await (await ask('/verify/session', 'GET', cookie)).json(),
@@ -822,19 +822,19 @@ describe('end-to-end: signing in is the only way into any room', () => {
     assert.equal((await ask('/rooms', 'GET', cookie)).status, 403,
       'choosing a name is not half of an admission');
 
-    assert.equal((await setPasswordWith(cookie, 'escape-hatch-24680')).status, 200);
+    assert.equal((await setPasswordWith(cookie, passphraseFor('escapeHatch'))).status, 200);
     assert.equal((await ask('/rooms', 'GET', cookie)).status, 200);
   });
 
   it('answers the room first over the connection and the account first over HTTP', async () => {
-    const cookie = await cookieFor(`order${tag('o')}@corp.example`);
+    const cookie = await cookieFor(person('order'));
 
     const blind = await postAs('/rooms/rename', cookie, { handle: 'nobody-created-this', name: '改名試探' });
     assert.equal(blind.status, 403);
     assert.deepEqual(await blind.json(), { ok: false, reason: 'password_required' },
       'the action endpoints answer account fitness before looking up the handle, which is the opposite order');
     const owner = String(credentialStore?.cookie(7));
-    const made = await postAs('/rooms/create', owner, { name: `順序${tag('r')}`, visibility: 'invite' });
+    const made = await postAs('/rooms/create', owner, { name: `順序${uniqueText('r')}`, visibility: 'invite' });
     assert.equal(made.status, 200);
     const handle = String(((await made.json()) as { room: { handle: string } }).room.handle);
 
@@ -843,20 +843,20 @@ describe('end-to-end: signing in is the only way into any room', () => {
     assert.equal(await refuse(cookie, `${wsUrl}?${ROOM_QUERY_PARAM}=${handle}`), 'password_required',
       'the account being unfit is answered before somebody else is asked whether they invited this person');
 
-    assert.equal((await setPasswordWith(cookie, 'precedence-passphrase-24680')).status, 200);
+    assert.equal((await setPasswordWith(cookie, passphraseFor('precedence'))).status, 200);
     assert.equal(await refuse(cookie, `${wsUrl}?${ROOM_QUERY_PARAM}=${handle}`), 'not_invited',
       'the next true answer only arrives once the password exists, which is the price of 1 code per answer');
   });
 
   it('setting the 1st password signs the account out everywhere else and keeps the browser in hand', async () => {
-    const address = `twobrowsers${tag('b')}@corp.example`;
+    const address = person('twobrowsers');
     const inHand = await cookieFor(address);
     const elsewhere = issueAnotherCredential(address);
 
     assert.equal((await ask('/rooms', 'GET', inHand)).status, 403);
     assert.equal((await ask('/rooms', 'GET', elsewhere)).status, 403);
 
-    const set = await setPasswordWith(inHand, 'first-in-hand-24680');
+    const set = await setPasswordWith(inHand, passphraseFor('firstInHand'));
     assert.equal(set.status, 200);
     assert.deepEqual(await set.json(), { verified: true, passwordSet: true, revokedSessions: 1 });
 
@@ -868,7 +868,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
   });
 
   it('a credential minted by a password login is the everyday way in, and both doors take it', async () => {
-    const login = await post('/account/login', { address: 'seed11@e2e.test', password: SEED_PASSWORD });
+    const login = await post('/account/login', { address: storePerson(11), password: SEED_PASSWORD });
     assert.equal(login.status, 200);
     const cookie = (login.headers.getSetCookie()[0] ?? '').split(';')[0] ?? '';
     assert.match(cookie, /^tell\.session=/);
