@@ -86,26 +86,50 @@ export interface PingMessage {
 
 export type ClientMessage = HelloMessage | ChatSend | PingMessage;
 
+export interface WelcomeMessage {
+  type: 'welcome';
+  epoch: Epoch;
+  self: SelfIdentity;
+  members: Member[];
+  historyMode: HistoryMode;
+  history: ChatEntry[];
+  serverTime: number;
+}
+
+export interface ChatBroadcast {
+  type: 'chat';
+  entry: ChatEntry;
+}
+
+export interface SystemBroadcast {
+  type: 'system';
+  entry: SystemEntry;
+}
+
+export interface MembersSnapshot {
+  type: 'members';
+  members: Member[];
+}
+
+export interface RejectMessage {
+  type: 'error';
+  code: RejectCode;
+  message: string;
+  clientMsgId?: ClientMsgId;
+}
+
+export interface PongMessage {
+  type: 'pong';
+  serverTime: number;
+}
+
 export type ServerMessage =
-  | {
-      type: 'welcome';
-      epoch: Epoch;
-      self: SelfIdentity;
-      members: Member[];
-      historyMode: HistoryMode;
-      history: ChatEntry[];
-      serverTime: number;
-    }
-  | { type: 'chat'; entry: ChatEntry }
-  | { type: 'system'; entry: SystemEntry }
-  | { type: 'members'; members: Member[] }
-  | {
-      type: 'error';
-      code: RejectCode;
-      message: string;
-      clientMsgId?: ClientMsgId;
-    }
-  | { type: 'pong'; serverTime: number };
+  | WelcomeMessage
+  | ChatBroadcast
+  | SystemBroadcast
+  | MembersSnapshot
+  | RejectMessage
+  | PongMessage;
 
 export type ClientMessageType = ClientMessage['type'];
 export type ServerMessageType = ServerMessage['type'];
