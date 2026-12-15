@@ -92,6 +92,29 @@ function touchedInTree(path) {
     .length > 0;
 }
 
+function lastCommitTouching(path) {
+  return execFileSync('git', ['log', '-1', '--format=%H', '--', path], { cwd: ROOT, encoding: 'utf8' }).trim();
+}
+
+function changedInCommit(commit, path) {
+  return execFileSync('git', ['show', '--name-only', '--format=', path.length > 0 ? commit : ''], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  }).split('\n').includes(path);
+}
+
+function reviewedWithSource(source, english) {
+  const englishDirty = touchedInTree(english);
+  if (touchedInTree(source)) {
+    return englishDirty;
+  }
+  if (englishDirty) {
+    return true;
+  }
+  const commit = lastCommitTouching(source);
+  return commit.length > 0 && changedInCommit(commit, english);
+}
+
 for (const path of wanted) {
   const entry = pairs[path];
   if (entry === undefined) {
@@ -104,11 +127,12 @@ for (const path of wanted) {
     continue;
   }
   const drifted = fingerprint(entry['來源']) !== entry['指紋'];
-  if (drifted && !keeping && !touchedInTree(path)) {
+  if (drifted && !keeping && !reviewedWithSource(entry['來源'], path)) {
     findings.push({
       path,
       rule: 'fingerprint would advance, English file untouched',
-      detail: `${entry['來源']} changed, ${path} has no modification in the working tree`,
+      detail: `${entry['來源']} changed, and ${path} was neither edited in the working tree `
+        + 'nor carried into the commit that moved the source',
       why: 'if this round is the translation, edit it and then stamp; if the translation is '
         + 'postponed on purpose, run docs:stamp --keep, so postponing is 1 deliberate command '
         + 'rather than a fingerprint pushed forward in passing',
