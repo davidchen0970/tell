@@ -329,13 +329,19 @@ configuration existed - in that case the container has to be rebuilt for the cre
 ### What this section measured and what it did not
 
 The line has to be drawn clearly, because the first version of this section carried 1 assumption
-that was never tested. 3 things are measured: a real codespace was started and its page came from
-the editor's own port forward, so its origin was `https://localhost:5173`, and that origin was
-refused at the time; after the https same-machine addresses joined the built-in list, the same
-origin is accepted while an external one still gets 403; and the client's host guard plus the origin
-allowlist answer 200/403 and 202/403 for this codespace's address versus someone else's. Still not
-measured: finishing a room session through the preview URL, which needs `.env` to be in effect -
-the section above is how to tell whether it is.
+that was never tested and that assumption then turned out to be wrong. 4 things are measured. The
+first is the wrongness itself: a real codespace was started, its page came from the editor's own port
+forward, so its origin was `https://localhost:5173`, and that origin was refused at the time. The
+second is the fix: after the https same-machine addresses joined the built-in list, the same origin
+is accepted while an external one still gets 403. The third is the whole path: with that same
+codespace running again, the room connected from that origin and the real-time server's health
+endpoint read 1 member and 1 connection. The fourth is the public channel itself: the 4000 preview
+URL of that workspace answers the root path with a 404 carrying no body and answers `/health` with
+JSON, so the forward on that machine works. 1 thing is still not measured: opening the room page from
+the 5173 preview URL, which needs `.env` to be in effect - the section above is how to tell whether it
+is. The client's host guard and the origin allowlist answering 200/403 and 202/403 for this
+codespace's address versus someone else's was measured here with a simulated header, not inside a
+codespace.
 
 ## 8. Facts this page deliberately does not repeat
 
