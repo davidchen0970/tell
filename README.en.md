@@ -111,6 +111,11 @@ and forgetting the translation is blocked by `npm run check:docs`, so it does no
 until some English reader notices they are reading a weeks-old version. The complete
 rules are in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
+Registration stops at the server for now, behind two HTTP endpoints:
+`POST /verify/request` and `POST /verify/confirm`. No real mail transport is wired, so the
+code is printed to the `npm run dev` log with a line labelling it as development output.
+Making a verified identity mean something inside the room is the next step.
+
 ## Layout
 
 ```

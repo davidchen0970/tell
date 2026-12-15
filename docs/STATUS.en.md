@@ -15,10 +15,10 @@ hand-copied number cannot update itself after the next change, and
 
 | Item | Value |
 | :--- | :--- |
-| Unit tests | 126 cases, 25 suites, 0 failed |
-| End-to-end tests | 11 cases, 3 suites, 0 failed |
-| Product code | 2148 lines |
-| Test code | 2166 lines |
+| Unit tests | 149 cases, 28 suites, 0 failed |
+| End-to-end tests | 16 cases, 4 suites, 0 failed |
+| Product code | 2525 lines |
+| Test code | 2542 lines |
 | Production dependencies | 3 個套件 |
 | Development dependencies | 11 個套件 |
 | Minimum Node version | 24.0.0 |
@@ -61,6 +61,6 @@ job starts the development server and requires that case not to skip.
 - No tags and no change log: the version is still 0.0.0.
 - No branch protection: the checks run in CI, but nothing yet says "red means
   it cannot be merged".
-- No persistence layer, no rooms, no trusted identity: see
-  [ROADMAP](ROADMAP.en.md) section 2, where each of them has one protocol
-  decision that has to be taken first.
+- No rooms, and nothing built on a verified mailbox yet: verification itself is finished
+  (request, code, rate limits, expiry), but its result is not wired into the room semantics
+  and there is no credential to carry around. See section 2 of [ROADMAP](ROADMAP.en.md).

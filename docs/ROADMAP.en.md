@@ -115,3 +115,7 @@ Ordered by "leaving this out makes the 2 sections above harder":
    hold in reality, and what should be done is to narrow the bilingual scope (keep the
    README in 2 copies only, for example) instead of continuing to push the red light
    further back.
+9. **A real mail transport.** `server/mailer.ts` currently has 1 implementation, the one
+   that prints the code to stdout, and asking for another transport refuses to start rather
+   than pretending. Wiring a provider is its own piece of work: credentials, retries, and
+   what "failed" means once the code is already stored.

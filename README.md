@@ -92,6 +92,10 @@ npm run setup:hooks
 等到某個英文讀者讀到幾週前的版本才發現。完整規則在
 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
 
+註冊驗證目前只到伺服端為止：`POST /verify/request` 與 `POST /verify/confirm`。本地沒有
+接真正的信件服務，驗證碼會印在 `npm run dev` 的日誌裡，那一行會標明是開發用途。把「驗證
+過的身分」接進房間語意是下一步。
+
 ## 結構
 
 ```

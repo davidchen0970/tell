@@ -492,3 +492,124 @@ describe('端到端：接上資料庫後重啟', () => {
   });
 });
 
+describe('端到端：驗證端點', () => {
+  let server: ManagedServer | null = null;
+  let base = '';
+
+  before(async () => {
+    const port = await freePort();
+    server = startServer(port);
+    await waitHealthy(server, port);
+    base = `http://127.0.0.1:${String(port)}`;
+  });
+
+  after(() => {
+    server?.child.kill('SIGKILL');
+  });
+
+  async function post(
+    path: string,
+    payload: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<{ status: number; body: string }> {
+    const response = await fetch(`${base}${path}`, {
+      method: 'POST',
+      body: typeof payload === 'string' ? payload : JSON.stringify(payload),
+      headers,
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, body: await response.text() };
+  }
+
+  async function codeFromLogs(address: string, ms = 5000): Promise<string> {
+    const wanted = address.toLowerCase();
+    const pattern = new RegExp(`給 ${wanted} 的驗證碼是 (\\d{6})`, 'g');
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const text = (server?.logs ?? []).join('');
+      let found = '';
+      for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+        found = match[1] ?? '';
+      }
+      if (found.length > 0) {
+        return found;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`日誌裡等不到 ${wanted} 的驗證碼：\n${text}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  it('申請回 202，驗證碼寫進日誌，確認後回 verified:true', async () => {
+    const first = await post('/verify/request', { address: 'Reader.E2E@Corp.Example' });
+    assert.equal(first.status, 202);
+    assert.equal(first.body, '');
+
+    const code = await codeFromLogs('reader.e2e@corp.example');
+    const confirmed = await post('/verify/confirm', { address: 'reader.e2e@corp.example', code });
+    assert.equal(confirmed.status, 200);
+    assert.deepEqual(JSON.parse(confirmed.body), { verified: true });
+
+    const again = await post('/verify/confirm', { address: 'reader.e2e@corp.example', code });
+    assert.equal(again.status, 403);
+    assert.deepEqual(JSON.parse(again.body), { verified: false, reason: 'invalid_code' });
+  });
+
+  it('未知地址與錯誤驗證碼得到完全相同的回應', async () => {
+    const shape = await post('/verify/confirm', { address: 'known.shape@corp.example', code: '123456' });
+    const ghost = await post('/verify/confirm', { address: 'nobody@corp.example', code: '654321' });
+    assert.deepEqual(ghost, shape);
+    assert.equal(shape.status, 403);
+  });
+
+  it('壞格式回 400，白名單外的來源回 403，GET 也回 403', async () => {
+    const badJson = await post('/verify/request', 'not json');
+    assert.equal(badJson.status, 400);
+
+    const badAddress = await post('/verify/request', { address: 'plain' });
+    assert.equal(badAddress.status, 400);
+
+    const wrongOrigin = await post('/verify/request', { address: 'x@corp.example' }, { origin: 'http://evil.example' });
+    assert.equal(wrongOrigin.status, 403);
+
+    const viaGet = await fetch(`${base}/verify/request`, { method: 'GET', signal: AbortSignal.timeout(5000) });
+    assert.equal(viaGet.status, 403);
+  });
+
+  it('60 秒內對同一個地址重複申請回 429', async () => {
+    const payload = { address: 'twice@corp.example' };
+    assert.equal((await post('/verify/request', payload)).status, 202);
+    const second = await post('/verify/request', payload);
+    assert.equal(second.status, 429);
+    assert.deepEqual(JSON.parse(second.body).reason, 'rate_limited');
+  });
+
+  it('驗證過的身分不會讓地址出現在任何下行幀裡', async () => {
+    const wsUrl = `ws://${base.slice('http://'.length)}${WS_PATH}`;
+    const watcher = new RoomClient(wsUrl);
+    await watcher.hello('t_watch', '觀察者');
+
+    const verifier = new RoomClient(wsUrl);
+    await verifier.hello('t_verify', '驗證者');
+    const requested = await post('/verify/request', { address: 'in.room@corp.example' });
+    assert.equal(requested.status, 202);
+    const confirmed = await post('/verify/confirm', {
+      address: 'in.room@corp.example',
+      code: await codeFromLogs('in.room@corp.example'),
+    });
+    assert.equal(confirmed.status, 200);
+
+    verifier.sendText('v1', tag('驗證過後'));
+    const echoed = await watcher.waitFor((frame) => frame.type === 'chat');
+    assert.notStrictEqual(echoed, null);
+
+    const wire = JSON.stringify([...watcher.frames]);
+    assert.equal(wire.includes('@'), false, '下行內容不該出現任何地址');
+    assert.equal(wire.includes('in.room'), false);
+
+    verifier.close();
+    watcher.close();
+  });
+});
+

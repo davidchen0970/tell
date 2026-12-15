@@ -100,7 +100,7 @@ testability of that state machine is the most valuable thing in the client.
 
 | Endpoint | Request | Response |
 | :--- | :--- | :--- |
-| `POST /verify/request` | `{"address": "..."}` | always `202` with an empty body; it does not say whether the address exists, nor whether it is already verified |
+| `POST /verify/request` | `{"address": "..."}` | `202` with an empty body whenever the address shape is valid, whether or not this address asked before |
 | `POST /verify/confirm` | `{"address": "...", "code": "..."}` | `200 {"verified": true}` on success, otherwise `403 {"verified": false, "reason": ...}` |
 
 The life of a code: 6 digits from a cryptographically strong source, **only its hash is
@@ -115,7 +115,13 @@ addresses.
 
 `reason` has exactly 2 values, `invalid_code` and `rate_limited`. The first leaks no
 existence information. The second is observable anyway - the client waits - so hiding it
-would only make integration harder to guess.
+would only make integration harder to guess.There are only 3 non-2xx answers, and each says something that cannot reveal existence.
+`400 invalid_request` means the shape is wrong - broken JSON, an invalid address, a code
+that is not 6 digits - and it happens before any lookup, so it cannot answer "does this
+address exist". `403` means the origin is not on the allowlist or the method is not POST.
+`429 rate_limited` carries `retryAfterMs` and is the limiter speaking. Client and server
+share one address validator (`shared/validate.ts`), so a `400` should almost never appear
+in normal use; when it does, something is judging addresses on its own.
 
 ## Reconnect and history replay
 

@@ -12,6 +12,16 @@ export const RECONNECT_BASE_MS = 500;
 export const RECONNECT_CAP_MS = 8_000;
 export const RECONNECT_JITTER_MS = 250;
 export const RATE_LIMIT_WINDOW_MS = 10_000;
+export const ADDRESS_MAX_LENGTH = 254;
+export const VERIFY_CODE_LENGTH = 6;
+export const VERIFY_CODE_TTL_MS = 600_000;
+export const VERIFY_MAX_ATTEMPTS = 5;
+export const VERIFY_REQUEST_INTERVAL_MS = 60_000;
+export const VERIFY_ADDRESS_HOURLY_LIMIT = 5;
+export const VERIFY_SOURCE_HOURLY_LIMIT = 20;
+export const VERIFY_WINDOW_MS = 3_600_000;
+export const MAX_HTTP_BODY_BYTES = 4_096;
+export const VERIFY_CODE_PATTERN = /^\d{6}$/;
 export const RATE_LIMIT_MAX_MESSAGES = 20;
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const EPOCH_PATTERN = /^[A-Za-z0-9]{8}$/;
@@ -166,6 +176,13 @@ export function isSameEpoch(a: EntryId, b: EntryId): boolean {
   const left = epochOf(a);
   return left !== null && left === epochOf(b);
 }
+
+export type VerifyFailure = 'invalid_code' | 'rate_limited';
+
+export const VERIFY_FAILURE_LABEL: Record<VerifyFailure, string> = {
+  invalid_code: '驗證碼不正確或已失效',
+  rate_limited: '申請太頻繁，請稍後再試',
+};
 
 export const REJECT_LABEL: Record<RejectCode, string> = {
   invalid_json: '收到的資料無法解析',

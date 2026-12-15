@@ -4,15 +4,15 @@
  "對應": {
   "docs/STATUS.en.md": {
    "來源": "docs/STATUS.md",
-   "指紋": "d91ef7d548462dc5"
+   "指紋": "c5f64fe97f8f30b3"
   },
   "README.en.md": {
    "來源": "README.md",
-   "指紋": "7465798abc4b572f"
+   "指紋": "a2cd40788ffd1b24"
   },
   "docs/PROTOCOL.en.md": {
    "來源": "docs/PROTOCOL.md",
-   "指紋": "2edc4ad22fd56b30"
+   "指紋": "88a1e8c57753dce9"
   },
   "docs/DECISIONS.en.md": {
    "來源": "docs/DECISIONS.md",
@@ -20,7 +20,7 @@
   },
   "docs/ROADMAP.en.md": {
    "來源": "docs/ROADMAP.md",
-   "指紋": "e1e8176ac4009bad"
+   "指紋": "c1e6a5c42da11d3e"
   }
  }
 }

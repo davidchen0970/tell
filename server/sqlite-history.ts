@@ -1,12 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
-import { dirname, resolve } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import { EPOCH_PATTERN, HISTORY_LIMIT, composeEntryId, seqOf } from '../shared/protocol';
 import type { ChatEntry, Epoch, EntryId, HistoryMode } from '../shared/protocol';
 import type { History, HistoryWindow } from './history';
 
-const IN_MEMORY = ':memory:';
 const EPOCH_KEY = 'epoch';
 const ISSUED_KEY = 'issued';
 
@@ -47,13 +44,7 @@ function toEntry(row: Row, epoch: Epoch): ChatEntry {
   return row.client_msg_id === null ? base : { ...base, clientMsgId: row.client_msg_id };
 }
 
-export function openSqliteHistory(path: string, limit = HISTORY_LIMIT): History {
-  const persistent = path !== IN_MEMORY;
-  if (persistent) {
-    mkdirSync(dirname(resolve(path)), { recursive: true });
-  }
-  const db = new DatabaseSync(path);
-
+export function openSqliteHistory(db: DatabaseSync, limit = HISTORY_LIMIT): History {
   db.exec(`create table if not exists meta (
              key text primary key,
              value text not null

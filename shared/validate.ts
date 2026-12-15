@@ -1,11 +1,14 @@
 import {
+  ADDRESS_MAX_LENGTH,
   EPOCH_PATTERN,
   ID_PATTERN,
   MAX_RAW_MESSAGE_LENGTH,
   NAME_MAX_LENGTH,
   REJECT_LABEL,
   TEXT_MAX_LENGTH,
+  VERIFY_CODE_PATTERN,
 } from './protocol';
+import type { VerifyFailure } from './protocol';
 import type {
   ChatEntry,
   ClientMessage,
@@ -299,4 +302,84 @@ export function parseServerMessage(raw: string): ServerMessage | null {
     default:
       return null;
   }
+}
+
+const ADDRESS_LOCAL = "a-z0-9!#$%&'*+/=?^_`{|}~-";
+const ADDRESS_PATTERN = new RegExp(
+  `^[${ADDRESS_LOCAL}]+(?:\\.[${ADDRESS_LOCAL}]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$`,
+);
+
+export type HttpReject = VerifyFailure | 'invalid_request';
+
+export type HttpOutcome<T> = { ok: true; value: T } | { ok: false; reason: HttpReject };
+
+function containsUnsafeCodePoint(value: string): boolean {
+  for (const char of value) {
+    const codePoint = char.codePointAt(0) ?? 0;
+    if (codePoint <= C0_UPPER || codePoint === DEL || (codePoint >= C1_LOWER && codePoint <= C1_UPPER)) {
+      return true;
+    }
+    if (ZERO_WIDTH_AND_BIDI.has(codePoint)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function normalizeAddress(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function parseAddress(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const normalized = normalizeAddress(value);
+  if (normalized.length === 0 || countChars(normalized) > ADDRESS_MAX_LENGTH) {
+    return null;
+  }
+  if (containsUnsafeCodePoint(normalized)) {
+    return null;
+  }
+  return ADDRESS_PATTERN.test(normalized) ? normalized : null;
+}
+
+function recordOf(raw: string): Record<string, unknown> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as Record<string, unknown>;
+}
+
+export function parseVerifyRequest(raw: string): HttpOutcome<{ address: string }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const address = parseAddress(body['address']);
+  if (address === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: { address } };
+}
+
+export function parseVerifyConfirm(
+  raw: string,
+): HttpOutcome<{ address: string; code: string }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const address = parseAddress(body['address']);
+  const code = body['code'];
+  if (address === null || typeof code !== 'string' || !VERIFY_CODE_PATTERN.test(code)) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: { address, code } };
 }
