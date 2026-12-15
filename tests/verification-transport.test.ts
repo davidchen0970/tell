@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   confirmEvent,
+  loginEvent,
   parseJson,
+  passwordStoredEvent,
   requestEvent,
   sessionEvent,
   signOutEvent,
@@ -75,9 +77,17 @@ describe('verification transport mapping', () => {
   });
 
   it('the session answer is read from the boolean, not from the status code alone', () => {
+    assert.deepEqual(sessionEvent({ status: 200, body: { verified: true, passwordSet: true, role: 'admin' } }), {
+      kind: 'session',
+      verified: true,
+      passwordSet: true,
+      role: 'admin',
+    });
     assert.deepEqual(sessionEvent({ status: 200, body: { verified: true } }), {
       kind: 'session',
       verified: true,
+      passwordSet: false,
+      role: 'member',
     });
     assert.deepEqual(sessionEvent({ status: 200, body: { verified: false } }), {
       kind: 'session',
@@ -86,6 +96,41 @@ describe('verification transport mapping', () => {
     assert.deepEqual(sessionEvent({ status: 500, body: { verified: true } }), {
       kind: 'session',
       verified: false,
+    });
+  });
+
+  it('a login answer keeps the role the server named and drops anything it did not name', () => {
+    assert.deepEqual(loginEvent({ status: 200, body: { verified: true, passwordSet: true, role: 'admin' } }), {
+      kind: 'logged_in',
+      passwordSet: true,
+      role: 'admin',
+    });
+    assert.deepEqual(loginEvent({ status: 200, body: { verified: true, passwordSet: true, role: 'root' } }), {
+      kind: 'logged_in',
+      passwordSet: true,
+      role: 'member',
+    });
+  });
+
+  it('a login that hit the guess budget waits, exactly like a rate limited code request', () => {
+    assert.deepEqual(
+      loginEvent({ status: 429, body: { verified: false, reason: 'rate_limited', retryAfterMs: 899_276 } }),
+      { kind: 'limited', retryAfterMs: 899_276 },
+    );
+  });
+
+  it('a stored password is reported from the answer, not assumed from the attempt', () => {
+    assert.deepEqual(passwordStoredEvent({ status: 200, body: { verified: true, passwordSet: true } }), {
+      kind: 'password_stored',
+      passwordSet: true,
+    });
+    assert.deepEqual(passwordStoredEvent({ status: 400, body: { verified: false, reason: 'weak_password' } }), {
+      kind: 'rejected',
+      notice: 'weak_password',
+    });
+    assert.deepEqual(passwordStoredEvent({ status: 403, body: { verified: false, reason: 'forbidden' } }), {
+      kind: 'rejected',
+      notice: 'forbidden',
     });
   });
 

@@ -9,6 +9,8 @@ import {
   ACCOUNT_ADMIN_RESET_PATH,
   ACCOUNT_LOGIN_PATH,
   ACCOUNT_PASSWORD_PATH,
+  ACCOUNT_SESSION_REVOKE_PATH,
+  ACCOUNT_SESSIONS_PATH,
   DEV_SAME_MACHINE_ORIGINS,
   MAX_FRAME_BYTES,
   MAX_HTTP_BODY_BYTES,
@@ -24,6 +26,7 @@ import {
   parseAdminReset,
   parseLogin,
   parsePasswordSet,
+  parseSessionRevoke,
   parseVerifyConfirm,
   parseVerifyRequest,
 } from '../shared/validate';
@@ -186,7 +189,7 @@ async function handleAccount(
   res: ServerResponse,
   pathname: string,
 ): Promise<boolean> {
-  if (req.method !== 'POST') {
+  if (req.method !== 'POST' && !(pathname === ACCOUNT_SESSIONS_PATH && req.method === 'GET')) {
     return false;
   }
   if (!originAllowed(req)) {
@@ -262,6 +265,40 @@ async function handleAccount(
     return true;
   }
 
+  if (pathname === ACCOUNT_SESSIONS_PATH && req.method === 'GET') {
+    if (record === null || token === null) {
+      sendJson(res, 403, { verified: false, reason: 'forbidden' });
+      return true;
+    }
+    sendJson(res, 200, {
+      sessions: sessions.list(record.address, token).map((entry) => ({
+        handle: entry.handle,
+        createdAt: entry.createdAt,
+        expiresAt: entry.expiresAt,
+        current: entry.current,
+      })),
+    });
+    return true;
+  }
+
+  if (pathname === ACCOUNT_SESSION_REVOKE_PATH) {
+    if (record === null || token === null) {
+      sendJson(res, 403, { verified: false, reason: 'forbidden' });
+      return true;
+    }
+    const parsed = parseSessionRevoke(body);
+    if (!parsed.ok) {
+      sendJson(res, 400, { verified: false, reason: parsed.reason });
+      return true;
+    }
+    const wasCurrent = sessions
+      .list(record.address, token)
+      .some((entry) => entry.handle === parsed.value.handle && entry.current);
+    const revoked = sessions.revokeHandle(record.address, parsed.value.handle);
+    sendJson(res, 200, { revoked, current: revoked && wasCurrent });
+    return true;
+  }
+
   if (pathname === ACCOUNT_ADMIN_RESET_PATH) {
     if (record === null || !accounts.isAdministrator(record.address)) {
       sendJson(res, 403, { verified: false, reason: 'forbidden' });
@@ -306,6 +343,8 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
     target.pathname === ACCOUNT_LOGIN_PATH
     || target.pathname === ACCOUNT_PASSWORD_PATH
     || target.pathname === ACCOUNT_ADMIN_RESET_PATH
+    || target.pathname === ACCOUNT_SESSIONS_PATH
+    || target.pathname === ACCOUNT_SESSION_REVOKE_PATH
   ) {
     if (!(await handleAccount(req, res, target.pathname))) {
       sendJson(res, 403, { verified: false, reason: 'invalid_request' });

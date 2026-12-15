@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { VERIFY_CODE_LENGTH } from '../shared/protocol';
 import {
+  accountSections,
   addressIsUsable,
   canConfirm,
+  canLogin,
   canRequest,
+  canSetPassword,
   canSignOut,
+  mustSetPassword,
+  passwordIsAcceptable,
   codeIsComplete,
   createVerificationController,
   initialVerificationState,
@@ -143,7 +148,7 @@ describe('verification panel state machine', () => {
       { kind: 'session', verified: true },
       { kind: 'sign_out_pressed' },
     ]);
-    assert.deepEqual(signed.commands, [{ kind: 'sign_out' }]);
+    assert.deepEqual(signed.commands, [{ kind: 'signOut' }]);
     assert.equal(signed.state.status, 'verified', 'the state changes when the server confirms the sign out');
   });
 
@@ -159,5 +164,161 @@ describe('verification panel state machine', () => {
     assert.equal(state.code, '');
     assert.equal(state.notice, null);
     assert.equal(canRequest(state), true, 'another address can be verified from the same panel');
+  });
+});
+
+describe('signing in with a password and setting one', () => {
+  it('offers 2 ways in and remembers which one the person chose', () => {
+    const { state } = run([{ kind: 'mode_changed', mode: 'password' }]);
+    assert.equal(state.mode, 'password');
+  });
+
+  it('refuses to send a login without a password, so 1 empty press cannot burn a guess', () => {
+    const { commands, state } = run([
+      { kind: 'address_changed', address: GOODOFF },
+      { kind: 'mode_changed', mode: 'password' },
+      { kind: 'login_pressed' },
+    ]);
+    assert.deepEqual(commands, []);
+    assert.equal(state.notice, 'invalid_credentials');
+    assert.equal(canLogin(state), false);
+  });
+
+  it('sends the normalized address with the password exactly as typed, including a trailing space', () => {
+    const { commands } = run([
+      { kind: 'address_changed', address: `  ${GOODOFF}  ` },
+      { kind: 'password_changed', password: 'space-matters- ' },
+      { kind: 'login_pressed' },
+    ]);
+    assert.deepEqual(commands, [{ kind: 'login', address: 'bob@example.com', password: 'space-matters- ' }]);
+  });
+
+  it('a successful login marks the account verified and reports whether a password exists', () => {
+    const { state } = run([{ kind: 'logged_in', passwordSet: true, role: 'admin' }]);
+    assert.equal(state.status, 'verified');
+    assert.equal(state.passwordSet, true);
+    assert.equal(state.role, 'admin');
+    assert.equal(mustSetPassword(state), false);
+    assert.equal(state.password, '', 'the typed password is not kept around');
+  });
+
+  it('an account verified by code but without a password is flagged as needing one', () => {
+    const { state } = run([
+      { kind: 'session', verified: true, passwordSet: false, role: 'member' },
+    ]);
+    assert.equal(mustSetPassword(state), true);
+    assert.equal(canSignOut(state), true);
+  });
+
+  it('a too short password is refused before it is sent, with its own reason', () => {
+    const { commands, state } = run([
+      { kind: 'session', verified: true, passwordSet: false, role: 'member' },
+      { kind: 'new_password_changed', newPassword: 'short' },
+      { kind: 'set_password_pressed' },
+    ]);
+    assert.deepEqual(commands, []);
+    assert.deepEqual(state.notice, 'weak_password');
+    assert.equal(passwordIsAcceptable('short'), false);
+    assert.equal(passwordIsAcceptable('long-enough-and-blank-friendly'), true);
+  });
+
+  it('changing a password that exists must carry the current one, setting a first one must not', () => {
+    const changing = run([
+      { kind: 'session', verified: true, passwordSet: true, role: 'member' },
+      { kind: 'new_password_changed', newPassword: 'brand-new-passw0rd' },
+      { kind: 'set_password_pressed' },
+    ]);
+    assert.deepEqual(changing.commands, []);
+    assert.deepEqual(changing.state.notice, 'invalid_credentials');
+
+    const sending = run([
+      { kind: 'session', verified: true, passwordSet: true, role: 'member' },
+      { kind: 'current_changed', currentPassword: 'old-passw0rd-here' },
+      { kind: 'new_password_changed', newPassword: 'brand-new-passw0rd' },
+      { kind: 'set_password_pressed' },
+    ]);
+    assert.deepEqual(sending.commands, [
+      { kind: 'setPassword', currentPassword: 'old-passw0rd-here', newPassword: 'brand-new-passw0rd' },
+    ]);
+
+    const firstTime = run([
+      { kind: 'session', verified: true, passwordSet: false, role: 'member' },
+      { kind: 'new_password_changed', newPassword: 'brand-new-passw0rd' },
+      { kind: 'set_password_pressed' },
+    ]);
+    assert.deepEqual(firstTime.commands, [
+      { kind: 'setPassword', currentPassword: null, newPassword: 'brand-new-passw0rd' },
+    ]);
+  });
+
+  it('a stored password clears both draft fields and stops the request to set one', () => {
+    const { state } = run([
+      { kind: 'session', verified: true, passwordSet: false, role: 'member' },
+      { kind: 'new_password_changed', newPassword: 'brand-new-passw0rd' },
+      { kind: 'set_password_pressed' },
+      { kind: 'password_stored', passwordSet: true },
+    ]);
+    assert.equal(state.passwordSet, true);
+    assert.equal(state.newPassword, '');
+    assert.equal(state.currentPassword, '');
+    assert.equal(mustSetPassword(state), false);
+    assert.equal(state.busy, 'none');
+  });
+
+  it('a refused password change leaves the drafts alone but releases the lock', () => {
+    const { state } = run([
+      { kind: 'session', verified: true, passwordSet: true, role: 'member' },
+      { kind: 'current_changed', currentPassword: 'wrong-old-one-here' },
+      { kind: 'new_password_changed', newPassword: 'brand-new-passw0rd' },
+      { kind: 'set_password_pressed' },
+      { kind: 'rejected', notice: 'invalid_credentials' },
+    ]);
+    assert.equal(state.busy, 'none');
+    assert.equal(state.notice, 'invalid_credentials');
+    assert.equal(state.newPassword, 'brand-new-passw0rd', 'the person does not have to retype what was not rejected');
+    assert.equal(state.status, 'verified');
+  });
+});
+
+describe('which account sections the page shows', () => {
+  it('an unverified browser sees the way in and nothing else', () => {
+    assert.deepEqual(accountSections({ ...initialVerificationState }), ['signIn']);
+    assert.deepEqual(
+      accountSections({ ...initialVerificationState, status: 'anonymous' }),
+      ['signIn'],
+    );
+    assert.deepEqual(
+      accountSections({ ...initialVerificationState, status: 'requested' }),
+      ['signIn'],
+    );
+  });
+
+  it('a verified account without a password sees exactly 1 demand, not a menu', () => {
+    assert.deepEqual(
+      accountSections({ ...initialVerificationState, status: 'verified', passwordSet: false, role: 'member' }),
+      ['setPassword'],
+    );
+  });
+
+  it('an account with a password manages itself, and the administrator block appears for nobody else', () => {
+    assert.deepEqual(
+      accountSections({ ...initialVerificationState, status: 'verified', passwordSet: true, role: 'member' }),
+      ['managePassword', 'devices'],
+    );
+    assert.deepEqual(
+      accountSections({ ...initialVerificationState, status: 'verified', passwordSet: true, role: 'admin' }),
+      ['managePassword', 'devices', 'admin'],
+    );
+  });
+
+  it('the administrator block never appears before a password exists', () => {
+    const adminWithoutPassword = accountSections({
+      ...initialVerificationState,
+      status: 'verified',
+      passwordSet: false,
+      role: 'admin',
+    });
+    assert.equal(adminWithoutPassword.includes('admin'), false);
+    assert.deepEqual(adminWithoutPassword, ['setPassword']);
   });
 });

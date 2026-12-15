@@ -4,8 +4,11 @@ const NOTICES = new Set<VerificationNotice>([
   'invalid_address',
   'invalid_code',
   'invalid_request',
+  'invalid_credentials',
   'rate_limited',
   'network',
+  'weak_password',
+  'forbidden',
 ]);
 
 export interface HttpReply {
@@ -67,7 +70,39 @@ export function sessionEvent(reply: HttpReply): VerificationEvent {
     && typeof reply.body === 'object'
     && reply.body !== null
     && (reply.body as { verified?: unknown }).verified === true;
-  return { kind: 'session', verified };
+  if (!verified) {
+    return { kind: 'session', verified: false };
+  }
+  const body = (reply.body ?? {}) as { passwordSet?: unknown; role?: unknown };
+  return {
+    kind: 'session',
+    verified: true,
+    passwordSet: body.passwordSet === true,
+    role: body.role === 'admin' ? 'admin' : 'member',
+  };
+}
+
+export function loginEvent(reply: HttpReply): VerificationEvent {
+  if (reply.status === CONFIRM_ACCEPTED) {
+    const body = (reply.body ?? {}) as { passwordSet?: unknown; role?: unknown };
+    return {
+      kind: 'logged_in',
+      passwordSet: body.passwordSet === true,
+      role: body.role === 'admin' ? 'admin' : 'member',
+    };
+  }
+  if (reply.status === TOO_MANY_REQUESTS) {
+    return { kind: 'limited', retryAfterMs: retryAfterOf(reply.body) };
+  }
+  return { kind: 'rejected', notice: noticeOf(reasonOf(reply.body)) };
+}
+
+export function passwordStoredEvent(reply: HttpReply): VerificationEvent {
+  if (reply.status === CONFIRM_ACCEPTED) {
+    const body = (reply.body ?? {}) as { passwordSet?: unknown };
+    return { kind: 'password_stored', passwordSet: body.passwordSet === true };
+  }
+  return { kind: 'rejected', notice: noticeOf(reasonOf(reply.body)) };
 }
 
 export function parseJson(raw: string): unknown {

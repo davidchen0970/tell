@@ -149,6 +149,16 @@ ws 只會讓連線狀態機多處理兩種它本來不需要理的幀，而那�
 改變憑證有效性的動作都會寫進稽核紀錄，內容是「誰、做了什麼、對誰」：`password_set`、
 `password_changed`、`password_reset`（管理者代為重設）、`grant_admin`。
 
+| `GET /account/sessions` | 無，需憑證 | `200 {"sessions": [{"handle": "...", "createdAt": n, "expiresAt": n, "current": bool}]}`；沒有憑證 `403 forbidden` |
+| `POST /account/sessions/revoke` | `{"handle": "..."}`，需憑證 | `200 {"revoked": bool, "current": bool}`；識別符形狀不對 `400 invalid_request` |
+
+清單裡看到的是**識別符**：資料庫中那份憑證雜湊的前 10 個十六進位字元。它不是憑證、也不是憑證
+的可還原形式，所以這份清單外洩也換不到登入狀態；它同時是穩定的，重新整理頁面不會看到清單
+變樣。`current` 只對「正在問的那 1 份」成立，同一帳號從別的瀏覽器問，看到的是同樣的識別符
+但不同的 `current`。識別符受帳號約束：拿別人清單上的識別符來撤銷，得到的是
+`{"revoked": false}`。撤銷自己手上這 1 份是允許的，回應會用 `current: true` 讓頁面知道自己
+剛剛被登出，而不是繼續假裝登入中。
+
 ## 重連與歷史補發
 
 訊息 id 的格式是 `<epoch>.<seq>`。`epoch` 是 8 碼字串，由資料庫在**第一次**啟動時產生並存

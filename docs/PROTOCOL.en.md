@@ -178,6 +178,18 @@ still carry no address and no account identifier.
 Every action that changes a credential writes an audit row naming who did what to whom:
 `password_set`, `password_changed`, `password_reset` performed by an administrator, and `grant_admin`.
 
+| `GET /account/sessions` | none, needs a credential | `200 {"sessions": [{"handle": "...", "createdAt": n, "expiresAt": n, "current": bool}]}`; `403 forbidden` without one |
+| `POST /account/sessions/revoke` | `{"handle": "..."}`, needs a credential | `200 {"revoked": bool, "current": bool}`; `400 invalid_request` when the handle is not shaped like 1 |
+
+What the list shows is a **handle**: the first 10 hexadecimal characters of the stored credential
+hash. It is not the credential and not a recoverable form of it, so a leaked list buys nothing, and
+it is stable, so reloading the page does not shuffle the rows. `current` is true only for the
+credential that is asking: the same account asking from another browser sees the same handles with a
+different `current`. Handles are scoped by account - somebody else's handle revokes nothing of
+yours and answers `{"revoked": false}`. Revoking the credential in hand is allowed, and the answer
+says `current: true` so the page can stop pretending it is signed in instead of waiting for the next
+request to fail.
+
 ## Reconnect and history replay
 
 The message id has the form `<epoch>.<seq>`. The `epoch` is an 8 character string that

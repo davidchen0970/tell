@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { VERIFY_CONFIRM_PATH, VERIFY_REQUEST_PATH, VERIFY_SESSION_PATH } from '../../shared/protocol';
+import {
+  ACCOUNT_LOGIN_PATH,
+  ACCOUNT_PASSWORD_PATH,
+  VERIFY_CONFIRM_PATH,
+  VERIFY_REQUEST_PATH,
+  VERIFY_SESSION_PATH,
+} from '../../shared/protocol';
 import {
   confirmEvent,
+  loginEvent,
   parseJson,
+  passwordStoredEvent,
   requestEvent,
   sessionEvent,
   signOutEvent,
@@ -10,6 +18,7 @@ import {
 import type { HttpReply } from '../lib/verification-transport';
 import { createVerificationController, initialVerificationState } from '../lib/verification';
 import type {
+  SignInMode,
   VerificationCommand,
   VerificationEvent,
   VerificationState,
@@ -19,8 +28,14 @@ export interface VerificationController {
   state: VerificationState;
   setAddress: (address: string) => void;
   setCode: (code: string) => void;
+  setPasswordDraft: (password: string) => void;
+  setCurrentDraft: (current: string) => void;
+  setNewPasswordDraft: (password: string) => void;
+  setMode: (mode: SignInMode) => void;
   request: () => void;
   confirm: () => void;
+  login: () => void;
+  savePassword: () => void;
   signOut: () => void;
 }
 
@@ -54,6 +69,30 @@ export function useVerification(): VerificationController {
 
     let reply: HttpReply;
     try {
+      if (command.kind === 'login') {
+        reply = await call(ACCOUNT_LOGIN_PATH, {
+          method: 'POST',
+          body: JSON.stringify({ address: command.address, password: command.password }),
+        });
+        dispatch(loginEvent(reply));
+        return;
+      }
+      if (command.kind === 'setPassword') {
+        reply = await call(ACCOUNT_PASSWORD_PATH, {
+          method: 'POST',
+          body: JSON.stringify({
+            currentPassword: command.currentPassword,
+            newPassword: command.newPassword,
+          }),
+        });
+        dispatch(passwordStoredEvent(reply));
+        return;
+      }
+      if (command.kind === 'signOut') {
+        reply = await call(VERIFY_SESSION_PATH, { method: 'DELETE' });
+        dispatch(signOutEvent(reply));
+        return;
+      }
       if (command.kind === 'request') {
         reply = await call(VERIFY_REQUEST_PATH, {
           method: 'POST',
@@ -70,8 +109,7 @@ export function useVerification(): VerificationController {
         dispatch(confirmEvent(command.address, reply));
         return;
       }
-      reply = await call(VERIFY_SESSION_PATH, { method: 'DELETE' });
-      dispatch(signOutEvent(reply));
+      throw new Error('unreachable command');
     } catch {
       dispatch({ kind: 'transport_failed' });
     }
@@ -109,8 +147,23 @@ export function useVerification(): VerificationController {
     state,
     setAddress: useCallback((address: string) => dispatchRef.current({ kind: 'address_changed', address }), []),
     setCode: useCallback((code: string) => dispatchRef.current({ kind: 'code_changed', code }), []),
+    setPasswordDraft: useCallback(
+      (password: string) => dispatchRef.current({ kind: 'password_changed', password }),
+      [],
+    ),
+    setCurrentDraft: useCallback(
+      (currentPassword: string) => dispatchRef.current({ kind: 'current_changed', currentPassword }),
+      [],
+    ),
+    setNewPasswordDraft: useCallback(
+      (newPassword: string) => dispatchRef.current({ kind: 'new_password_changed', newPassword }),
+      [],
+    ),
+    setMode: useCallback((mode: SignInMode) => dispatchRef.current({ kind: 'mode_changed', mode }), []),
     request: useCallback(() => dispatchRef.current({ kind: 'request_pressed' }), []),
     confirm: useCallback(() => dispatchRef.current({ kind: 'confirm_pressed' }), []),
+    login: useCallback(() => dispatchRef.current({ kind: 'login_pressed' }), []),
+    savePassword: useCallback(() => dispatchRef.current({ kind: 'set_password_pressed' }), []),
     signOut: useCallback(() => dispatchRef.current({ kind: 'sign_out_pressed' }), []),
   };
 }

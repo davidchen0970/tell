@@ -4,6 +4,8 @@ import {
   ACCOUNT_ADMIN_RESET_PATH,
   ACCOUNT_LOGIN_PATH,
   ACCOUNT_PASSWORD_PATH,
+  ACCOUNT_SESSION_REVOKE_PATH,
+  ACCOUNT_SESSIONS_PATH,
   LOGIN_MAX_FAILURES,
   VERIFY_SESSION_PATH,
 } from '../../shared/protocol.ts';
@@ -203,6 +205,113 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
       403,
       'the account has to pass a code again before it can set a password',
     );
+  });
+
+  it('the credential list marks the one in hand and shows no secret', async () => {
+    const laptop = await verifiedClient('devices@corp.example');
+    assert.equal((await setPasswordOf(laptop, 'devices-turbo-0005')).status, 200);
+
+    const phone = fresh();
+    assert.equal(
+      (
+        await phone.send('POST', ACCOUNT_LOGIN_PATH, {
+          address: 'devices@corp.example',
+          password: 'devices-turbo-0005',
+        })
+      ).status,
+      200,
+    );
+
+    const listed = await laptop.send('GET', ACCOUNT_SESSIONS_PATH);
+    assert.equal(listed.status, 200);
+    const entries = (bodyOf(listed).sessions ?? []) as Array<Record<string, unknown>>;
+    assert.equal(entries.length, 2);
+    assert.equal(entries.filter((entry) => entry.current === true).length, 1);
+    for (const entry of entries) {
+      assert.equal(typeof entry.handle === 'string' && /^[0-9a-f]{10}$/i.test(entry.handle as string), true);
+      assert.equal(laptop.session?.includes(String(entry.handle)), false, 'a handle must not be a prefix of the credential');
+    }
+    const fromPhone = (bodyOf(await phone.send('GET', ACCOUNT_SESSIONS_PATH)).sessions ?? []) as Array<
+      Record<string, unknown>
+    >;
+    assert.deepEqual(
+      fromPhone.map((entry) => entry.handle).sort(),
+      entries.map((entry) => entry.handle).sort(),
+      'the account sees the same credentials whichever browser it asks from',
+    );
+    assert.equal(
+      fromPhone.filter((entry) => entry.current === true).length,
+      1,
+      'and exactly 1 of them is the one asking',
+    );
+  });
+
+  it('revoking a listed credential kills that one and leaves the others working', async () => {
+    const laptop = await verifiedClient('devices@corp.example');
+    const entries = (bodyOf(await laptop.send('GET', ACCOUNT_SESSIONS_PATH)).sessions ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const other = entries.find((entry) => entry.current !== true);
+    assert.notEqual(other, undefined);
+
+    const revoked = await laptop.send('POST', ACCOUNT_SESSION_REVOKE_PATH, { handle: other?.handle });
+    assert.deepEqual(revoked.body, { revoked: true, current: false });
+
+    const stillHere = await laptop.send('GET', VERIFY_SESSION_PATH);
+    assert.equal(bodyOf(stillHere).verified, true);
+
+    const kickedOut = fresh();
+    assert.equal(
+      (
+        await kickedOut.send('POST', ACCOUNT_LOGIN_PATH, {
+          address: 'devices@corp.example',
+          password: 'devices-turbo-0005',
+        })
+      ).status,
+      200,
+      'the phone can sign in again, but its old credential is gone',
+    );
+  });
+
+  it('revoking the credential in hand says so, so the page can stop believing it is signed in', async () => {
+    const laptop = await verifiedClient('devices@corp.example');
+    const mine = (bodyOf(await laptop.send('GET', ACCOUNT_SESSIONS_PATH)).sessions ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const current = mine.find((entry) => entry.current === true);
+    const revoked = await laptop.send('POST', ACCOUNT_SESSION_REVOKE_PATH, { handle: current?.handle });
+    assert.deepEqual(revoked.body, { revoked: true, current: true });
+    assert.deepEqual(bodyOf(await laptop.send('GET', VERIFY_SESSION_PATH)), { verified: false });
+  });
+
+  it('a handle that is not shaped like one is refused, and somebody else handle revokes nothing of mine', async () => {
+    const owner = fresh();
+    assert.equal(
+      (
+        await owner.send('POST', ACCOUNT_LOGIN_PATH, {
+          address: 'devices@corp.example',
+          password: 'devices-turbo-0005',
+        })
+      ).status,
+      200,
+      'the previous case revoked this browser credential, so sign in again',
+    );
+    const mine = (bodyOf(await owner.send('GET', ACCOUNT_SESSIONS_PATH)).sessions ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const stolen = mine[0]?.handle;
+
+    const peer = await verifiedClient('peer@corp.example');
+    const refused = await peer.send('POST', ACCOUNT_SESSION_REVOKE_PATH, { handle: stolen });
+    assert.deepEqual(refused.body, { revoked: false, current: false });
+    assert.equal(bodyOf(await owner.send('GET', VERIFY_SESSION_PATH)).verified, true);
+
+    const malformed = await owner.send('POST', ACCOUNT_SESSION_REVOKE_PATH, { handle: '../../etc' });
+    assert.equal(malformed.status, 400);
+    assert.deepEqual(malformed.body, { verified: false, reason: 'invalid_request' });
+
+    const anonymous = fresh();
+    assert.equal((await anonymous.send('GET', ACCOUNT_SESSIONS_PATH)).status, 403);
   });
 
   it('without a credential nothing can be set, and a foreign origin is refused before the body is read', async () => {

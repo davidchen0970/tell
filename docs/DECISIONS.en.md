@@ -292,6 +292,21 @@ word), nor the traditional variant pairs (2 spellings of the character for "curt
 meaning of the word and is not a verdict a script should be handing down. The set, the
 allowlist and where they come from are written up in `scripts/simplified-chars.json`.
 
+### The device list shows a hash prefix, not a credential
+
+The "which devices do I have" feature has 1 side effect that is easy to miss: the list needs
+something that identifies a credential, and the laziest correct-looking choice is to use the
+credential value, or a prefix of it, as that identifier. This project uses the first 10 hexadecimal
+characters of the stored SHA-256 instead, because that one choice satisfies 3 requirements at once:
+it is not reversible (a leaked list buys nobody a session), it is stable (reloading does not rename
+the same credential), and it needs no new column (the hash is already stored).
+
+2 decisions come with it. Handle comparison is **scoped by account**, so another account's handle
+revokes nothing of yours and answers `{"revoked": false}` rather than an error - which also removes
+the last reason to probe for handles. And revoking the credential in hand is allowed, with the
+answer carrying `current: true` so the page can report being signed out immediately instead of
+keeping a screen that pretends to be online.
+
 ### The 4 non-leaking choices inside password login
 
 **3 failures share 1 value, and the missing 2 are padded.** A wrong password, an address nobody

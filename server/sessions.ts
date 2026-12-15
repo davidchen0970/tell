@@ -7,10 +7,19 @@ export interface SessionRecord {
   expiresAt: number;
 }
 
+export interface SessionListing {
+  handle: string;
+  createdAt: number;
+  expiresAt: number;
+  current: boolean;
+}
+
 export interface Sessions {
   issue(address: string): string;
   resolve(token: string): SessionRecord | null;
   revoke(token: string): void;
+  list(address: string, currentToken: string): SessionListing[];
+  revokeHandle(address: string, handle: string): boolean;
   revokeAll(address: string): number;
   revokeOthers(address: string, keepToken: string): number;
   count(address: string): number;
@@ -45,6 +54,12 @@ export function openSessions(db: DatabaseSync, options: SessionOptions = {}): Se
   const lookup = db.prepare('select address, expires_at from session where token_hash = ?');
   const remove = db.prepare('delete from session where token_hash = ?');
   const removeFor = db.prepare('delete from session where address = ?');
+  const listFor = db.prepare(`select substr(hex(token_hash), 1, 10) as handle, created_at, expires_at,
+                                    hex(token_hash) as full_hash
+                             from session where address = ? and expires_at > ?
+                             order by created_at desc`);
+  const removeHandle = db.prepare(`delete from session
+                                   where address = ? and upper(substr(hex(token_hash), 1, 10)) = upper(?)`);
   const removeOthers = db.prepare('delete from session where address = ? and token_hash <> ?');
   const dropExpired = db.prepare('delete from session where expires_at <= ?');
   const countFor = db.prepare('select count(*) as total from session where address = ?');
@@ -82,6 +97,30 @@ export function openSessions(db: DatabaseSync, options: SessionOptions = {}): Se
 
     revoke(token) {
       remove.run(hashOf(token));
+    },
+
+    list(address, currentToken) {
+      const stamp = now();
+      const currentHash = hashOf(currentToken).toString('hex').toUpperCase();
+      const rows = listFor.all(address, stamp) as Array<{
+        handle: string;
+        created_at: number;
+        expires_at: number;
+        full_hash: string;
+      }>;
+      return rows.map((row) => ({
+        handle: String(row.handle),
+        createdAt: Number(row.created_at),
+        expiresAt: Number(row.expires_at),
+        current: row.full_hash === currentHash,
+      }));
+    },
+
+    revokeHandle(address, handle) {
+      if (!/^[0-9a-fA-F]{10}$/.test(handle)) {
+        return false;
+      }
+      return Number(removeHandle.run(address, handle).changes) > 0;
     },
 
     revokeAll(address) {

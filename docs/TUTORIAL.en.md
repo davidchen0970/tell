@@ -147,8 +147,14 @@ limit, and what looks different in the room once an identity is verified.
 | `/verify/session` | `DELETE` | `204`, and the credential expires |
 
 The details of the address and the code (lengths, lifetime, the shape of a failure) are in
-[PROTOCOL](PROTOCOL.en.md). Passwords, password changes and the administrator reset add 3 more
-endpoints, and their request and response shapes also live only in that 1 document.
+[PROTOCOL](PROTOCOL.en.md). Passwords, password changes, the credential list and the
+administrator reset add 5 more endpoints, and their request and response shapes also live only
+in that 1 document.
+
+The block at the top of the page now does all 6 things: activate with a code, sign in with a
+password, set the 1st password, change it, list and revoke your own credentials, and sign out; an
+administrator gets 1 more, resetting somebody else's password. The 4 commands below hit the same
+endpoints, and the only difference is who holds the credential.
 
 ### Step by step
 

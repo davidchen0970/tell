@@ -6,7 +6,7 @@ import type { StoredIdentity } from '../lib/identity';
 import { ConnectionBanner } from './ConnectionBanner';
 import { MessageBubble } from './MessageBubble';
 import { PresenceList } from './PresenceList';
-import { VerifyPanel } from './VerifyPanel';
+import { AccountPanel } from './AccountPanel';
 
 const PIN_THRESHOLD_PX = 80;
 
@@ -23,7 +23,7 @@ export function Chat({
     sessionGeneration,
   );
   const [draft, setDraft] = useState('');
-  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const onSessionChanged = useCallback(() => setSessionGeneration((current) => current + 1), []);
   const listRef = useRef<HTMLUListElement>(null);
   const pinnedRef = useRef(true);
@@ -83,9 +83,9 @@ export function Chat({
         </button>
       </header>
 
-      <VerifyPanel
-        open={verifyOpen}
-        onToggle={() => setVerifyOpen((current) => !current)}
+      <AccountPanel
+        open={panelOpen}
+        onToggle={() => setPanelOpen((current) => !current)}
         onSessionChanged={onSessionChanged}
       />
 

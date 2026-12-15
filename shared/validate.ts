@@ -420,6 +420,20 @@ export function parsePasswordSet(
   };
 }
 
+export const SESSION_HANDLE_LENGTH = 10;
+
+export function parseSessionRevoke(raw: string): HttpOutcome<{ handle: string }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const handle = body['handle'];
+  if (typeof handle !== 'string' || !/^[0-9a-fA-F]{10}$/.test(handle)) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: { handle } };
+}
+
 export function parseAdminReset(raw: string): HttpOutcome<{ address: string }> {
   const body = recordOf(raw);
   if (body === null) {
