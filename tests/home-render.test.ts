@@ -3,9 +3,11 @@ import { describe, it } from 'node:test';
 import { renderToString } from 'react-dom/server';
 import { createElement } from 'react';
 import { Home } from '../src/components/Home.tsx';
-import { RoomRow } from '../src/components/HomeSteps.tsx';
-import { roomUrl } from '../src/lib/home.ts';
-import type { RoomCard } from '../src/lib/home.ts';
+import { HomeScreen, RoomRow } from '../src/components/HomeSteps.tsx';
+import type { HomeActions } from '../src/components/HomeSteps.tsx';
+import { buildHomeView, roomUrl } from '../src/lib/home.ts';
+import type { HomeView, RoomCard, SessionFacts } from '../src/lib/home.ts';
+import type { AccountRole } from '../shared/protocol';
 import { SignIn } from '../src/components/SignIn.tsx';
 
 function card(overrides: Partial<RoomCard> = {}): RoomCard {
@@ -69,3 +71,136 @@ describe('the home page renders without a browser', () => {
 function RoomRowForTest({ room }: { room: RoomCard }) {
   return createElement(RoomRow, { room, onChanged: () => undefined, onError: () => undefined });
 }
+
+const signedIn: SessionFacts & { role: AccountRole } = {
+  loading: false,
+  verified: true,
+  passwordSet: true,
+  nickname: '小安',
+  role: 'member',
+};
+
+const noDrafts = {
+  nickname: '',
+  password: '',
+  passwordTwice: '',
+  createName: '',
+  createVisibility: 'public' as const,
+  joinHandle: '',
+};
+
+const noRooms = { public: [], mine: [] };
+
+const noActions: HomeActions = {
+  onSignedIn: () => undefined,
+  onPasswordDraft: () => undefined,
+  onPasswordTwice: () => undefined,
+  onPasswordSubmit: () => undefined,
+  onNameChange: () => undefined,
+  onNameSubmit: () => undefined,
+  onCreateChange: () => undefined,
+  onVisibilityChange: () => undefined,
+  onCreateSubmit: () => undefined,
+  onJoinChange: () => undefined,
+  onDismissError: () => undefined,
+  onRoomsChanged: () => undefined,
+  onRoomError: () => undefined,
+};
+
+function viewFor(session: Partial<typeof signedIn> = {}, input: {
+  error?: string | null;
+  drafts?: Partial<typeof noDrafts>;
+  lists?: { public: RoomCard[]; mine: RoomCard[] };
+} = {}): HomeView {
+  return buildHomeView({
+    session: { ...signedIn, ...session },
+    error: input.error ?? null,
+    drafts: { ...noDrafts, ...(input.drafts ?? {}) },
+    lists: input.lists ?? noRooms,
+  });
+}
+
+function page(view: HomeView): string {
+  return renderToString(createElement(HomeScreen, { view, actions: noActions }));
+}
+
+describe('what each stage of the first page puts on screen', () => {
+  it('shows a person who owes a password a form, not a failure', () => {
+    const html = page(viewFor({ passwordSet: false }));
+
+    assert.match(html, /設定密碼/);
+    assert.match(html, /type="password"/);
+    assert.equal(html.includes('我的房間'), false, 'a room list the server will not open is bait');
+    assert.equal(html.includes('rose-'), false, 'owing a password is a step, not an error to dismiss');
+  });
+
+  it('asks for the password before the name, and never for both at once', () => {
+    const html = page(viewFor({ passwordSet: false, nickname: null }));
+
+    assert.match(html, /設定密碼/);
+    assert.equal(html.includes('取 1 個名字'), false, 'the 2 steps would compete for the same screen');
+  });
+
+  it('shows the naming stage without any room furniture', () => {
+    const html = page(viewFor({ nickname: null }));
+
+    assert.match(html, /取 1 個名字/);
+    assert.equal(html.includes('我的房間'), false);
+    assert.equal(html.includes('建立房間'), false);
+  });
+
+  it('says what to do next when both lists are empty', () => {
+    const html = page(viewFor());
+
+    assert.match(html, /還沒有房間。下面建 1 個，或從公開房間清單裡進 1 個。/);
+    assert.match(html, /目前沒有公開房間。/);
+  });
+
+  it('carries a failure sentence and the way to put it away', () => {
+    const html = page(viewFor({}, { error: '連不到伺服端，確認它是否在跑' }));
+
+    assert.match(html, /連不到伺服端，確認它是否在跑/);
+    assert.match(html, /收下/);
+  });
+
+  it('labels the account line with only what is known about the account', () => {
+    assert.match(page(viewFor()), /已登入：小安/);
+    assert.match(page(viewFor({ role: 'admin' })), /（管理者）/);
+    assert.match(page(viewFor({ passwordSet: false, nickname: null })), /尚未取名/);
+    assert.match(page(viewFor({ verified: false, passwordSet: false, nickname: null })), /房間要先登入才看得到/);
+  });
+
+  it('waits for both password entries before offering to send them', () => {
+    const typing = page(viewFor({ passwordSet: false }, {
+      drafts: { password: 'correct-horse-1', passwordTwice: '' },
+    }));
+    assert.match(typing, /disabled=""/, 'an empty 2nd field is not a passable form');
+    assert.equal(typing.includes('2 次輸入的密碼不一樣'), false,
+      'the page must not claim a mismatch in a field nobody has typed into yet');
+    assert.match(typing, /長度 15，至少 10 個字元/);
+
+    const disagreeing = page(viewFor({ passwordSet: false }, {
+      drafts: { password: 'correct-horse-1', passwordTwice: 'correct-horse-2' },
+    }));
+    assert.match(disagreeing, /2 次輸入的密碼不一樣/);
+
+    const ready = page(viewFor({ passwordSet: false }, {
+      drafts: { password: 'correct-horse-1', passwordTwice: 'correct-horse-1' },
+    }));
+    assert.equal(ready.includes('disabled=""'), false);
+  });
+
+  it('offers the sign-in page and nothing else to a person without a session', () => {
+    const html = page(viewFor({ verified: false, passwordSet: false, nickname: null }));
+
+    assert.match(html, /先登入/);
+    assert.equal(html.includes('設定密碼'), false);
+  });
+
+  it('renders nothing but the waiting line while the session is unknown', () => {
+    const html = page(viewFor({ loading: true }));
+
+    assert.match(html, /讀取中/);
+    assert.equal(html.includes('<main'), false, 'the page around a waiting line would be a page asserting a session it does not have');
+  });
+});
