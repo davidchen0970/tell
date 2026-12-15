@@ -125,7 +125,7 @@ function trackedAndUntracked() {
 }
 
 function filesToScan() {
-  const listed = trackedAndUntracked();
+  const listed = trackedAndUntracked().filter((path) => existsSync(join(ROOT, path)));
   return listed.filter((path) => {
     if (NEVER_SCANNED.has(path)) {
       return false;
