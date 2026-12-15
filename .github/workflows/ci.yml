@@ -162,8 +162,8 @@ jobs:
       - name: Report what the browser lane executed
         if: always()
         run: node scripts/browser-summary.mjs
-      - name: Upload the traces, screenshots and videos of what failed
-        if: failure()
+      - name: Upload the report, and the traces of anything that failed
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: browser-artifacts

@@ -107,6 +107,15 @@ for (const spec of specs) {
 }
 
 const retried = runs.filter((run) => run.attempts > 1 && run.status === 'passed');
+
+// A retry that rescued a case is the finding, not the green mark. Written as an annotation as well as
+// a summary row because an annotation is visible on the checks page without opening anything.
+for (const run of retried) {
+  process.stdout.write(
+    `::warning title=Passed only after a retry\:\:${run.engine} ${run.title} needed `
+    + `${String(run.attempts)} attempts. Treat it as a defect in the case, not as noise.\n`,
+  );
+}
 const failed = runs.filter((run) => run.status === 'failed');
 const lines = markdown(report, runs, retried, failed);
 
