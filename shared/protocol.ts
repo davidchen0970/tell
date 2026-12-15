@@ -56,6 +56,8 @@ export const ACCOUNT_PASSWORD_PATH = '/account/password';
 export const ACCOUNT_ADMIN_RESET_PATH = '/account/admin/reset';
 export const ACCOUNT_SESSIONS_PATH = '/account/sessions';
 export const ACCOUNT_SESSION_REVOKE_PATH = '/account/sessions/revoke';
+
+export const ACCOUNT_NICKNAME_PATH = '/account/nickname';
 export const VERIFY_REQUEST_PATH = '/verify/request';
 export const VERIFY_CONFIRM_PATH = '/verify/confirm';
 export const VERIFY_SESSION_PATH = '/verify/session';

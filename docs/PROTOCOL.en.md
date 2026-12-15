@@ -131,7 +131,7 @@ days.
 
 | Endpoint | Request | Response |
 | :--- | :--- | :--- |
-| `GET /verify/session` | none | `200 {"verified": true, "passwordSet": bool, "role": "member" \| "admin"}` with a live credential; `200 {"verified": false}` with none or an expired one |
+| `GET /verify/session` | none | `200 {"verified": true, "passwordSet": bool, "role": "member" \| "admin", "nickname": string \| null}` with a live credential; `200 {"verified": false}` with none or an expired one |
 | `DELETE /verify/session` | none | always `204`, and the cookie expires; asking without a credential gives the same answer |
 
 `POST /verify/confirm` adds 1 `Set-Cookie` on success and its body does not change. These 3
@@ -179,6 +179,7 @@ Every action that changes a credential writes an audit row naming who did what t
 `password_set`, `password_changed`, `password_reset` performed by an administrator, and `grant_admin`.
 
 | `GET /account/sessions` | none, needs a credential | `200 {"sessions": [{"handle": "...", "createdAt": n, "expiresAt": n, "current": bool}]}`; `403 forbidden` without one |
+| `POST /account/nickname` | `{"name": "..."}`, needs a credential | success `200 {"nickname": "the name as stored"}`; `400 invalid_request` (over 24 code points, only whitespace, or only invisible marks); `403 forbidden` without a credential |
 | `POST /account/sessions/revoke` | `{"handle": "..."}`, needs a credential | `200 {"revoked": bool, "current": bool}`; `400 invalid_request` when the handle is not shaped like 1 |
 
 What the list shows is a **handle**: the first 10 hexadecimal characters of the stored credential
@@ -325,6 +326,14 @@ Downstream gains exactly 1 field, `Member.verified`, which is absent rather than
 anonymous member. It is 1 boolean, not an account identifier: a stable account id in the
 presence list would let anyone watching it for a few days link one person's connections under
 different names, and that is precisely what mailbox verification should not hand out for free.
+
+**The name belongs to the account.** For a connection carrying a credential, the room shows the
+account nickname and `hello.name` is ignored. While an account has no nickname yet, the name from
+`hello` is still what people see - that is transitional, and the home page phase closes that path too.
+A rename takes effect on the **next connection**: existing connections of the same account are not
+kicked out, but the next time any of them enters a room it brings the new name, and the presence list is
+updated and resent whole. Keeping the name at the connection layer was the original design, and what
+it produced was 1 person appearing under 2 names in the same room after switching browsers.
 
 A connection that arrives with an expired or unrecognised credential is treated as anonymous
 and gets no error. The client asks `GET /verify/session` on its own, so it can tell the user

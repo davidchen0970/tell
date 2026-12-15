@@ -29,6 +29,7 @@ export interface AccountView {
   verifiedAt: number;
   role: AccountRole;
   hasPassword: boolean;
+  displayName: string | null;
 }
 
 export type LoginOutcome =
@@ -46,6 +47,7 @@ export interface Accounts {
   matchesPassword(address: string, password: string): Promise<boolean>;
   setPassword(address: string, password: string): Promise<SetPasswordOutcome>;
   clearPassword(address: string): boolean;
+  setNickname(address: string, name: string): boolean;
   isAdministrator(address: string): boolean;
   recordAdminAction(actor: string, action: string, target: string): void;
 }
@@ -122,6 +124,9 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
   if (!hasColumn(db, 'account', 'role')) {
     db.exec(`alter table account add column role text not null default '${MEMBER_ROLE}'`);
   }
+  if (!hasColumn(db, 'account', 'display_name')) {
+    db.exec('alter table account add column display_name text');
+  }
 
   const readPending = db.prepare('select code_hash, expires_at, attempts from pending_code where address = ?');
   const writePending = db.prepare(`insert into pending_code (address, code_hash, created_at, expires_at, attempts)
@@ -136,7 +141,10 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
   const insertAccount = db.prepare('insert into account (address, created_at) values (?, ?) on conflict(address) do nothing');
   const markVerified = db.prepare('update account set verified_at = ? where address = ?');
   const readVerified = db.prepare('select verified_at from account where address = ?');
-  const readAccount = db.prepare('select verified_at, password_hash, role from account where address = ?');
+  const readAccount = db.prepare(
+    'select verified_at, password_hash, role, display_name from account where address = ?',
+  );
+  const updateNickname = db.prepare('update account set display_name = ? where address = ?');
   const writePassword = db.prepare('update account set password_hash = ? where address = ?');
   const dropPassword = db.prepare('update account set password_hash = null where address = ?');
   const promoteAdmin = db.prepare(`update account set role = ? where address = ?`);
@@ -180,9 +188,14 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
     return null;
   }
 
-  function readRow(address: string): { verified_at: number | null; password_hash: string | null; role: string } | undefined {
+  function readRow(address: string): {
+    verified_at: number | null;
+    password_hash: string | null;
+    role: string;
+    display_name: string | null;
+  } | undefined {
     return readAccount.get(address) as
-      | { verified_at: number | null; password_hash: string | null; role: string }
+      | { verified_at: number | null; password_hash: string | null; role: string; display_name: string | null }
       | undefined;
   }
 
@@ -255,6 +268,7 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
         verifiedAt: Number(row.verified_at),
         role: row.role === ADMIN_ROLE ? ADMIN_ROLE : MEMBER_ROLE,
         hasPassword: row.password_hash !== null,
+        displayName: typeof row.display_name === 'string' && row.display_name.length > 0 ? row.display_name : null,
       };
     },
 
@@ -307,6 +321,10 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
       writePassword.run(await hash(password), address);
       insertAccountAudit.run(now(), address, hadPassword ? 'password_changed' : 'password_set', address);
       return { ok: true };
+    },
+
+    setNickname(address, name) {
+      return Number(updateNickname.run(name, address).changes) > 0;
     },
 
     clearPassword(address) {

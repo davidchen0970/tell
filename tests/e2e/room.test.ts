@@ -539,7 +539,7 @@ describe('end-to-end: entering the room with a credential', () => {
 
     const checking = await ask('/verify/session', 'GET', cookie);
     assert.equal(checking.status, 200);
-    assert.deepEqual(await checking.json(), { verified: true, passwordSet: false, role: 'member' });
+    assert.deepEqual(await checking.json(), { verified: true, passwordSet: false, role: 'member', nickname: null });
 
     const signedOut = await ask('/verify/session', 'DELETE', cookie);
     assert.equal(signedOut.status, 204);

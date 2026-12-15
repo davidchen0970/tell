@@ -3,13 +3,15 @@ import { after, before, describe, it } from 'node:test';
 import {
   ACCOUNT_ADMIN_RESET_PATH,
   ACCOUNT_LOGIN_PATH,
+  ACCOUNT_NICKNAME_PATH,
   ACCOUNT_PASSWORD_PATH,
   ACCOUNT_SESSION_REVOKE_PATH,
   ACCOUNT_SESSIONS_PATH,
   LOGIN_MAX_FAILURES,
   VERIFY_SESSION_PATH,
+  WS_PATH,
 } from '../../shared/protocol.ts';
-import { codeFromLog, createClient, freePort, startServer, stopServer, waitHealthy } from './support.ts';
+import { codeFromLog, createClient, freePort, RoomClient, startServer, stopServer, waitHealthy } from './support.ts';
 import type { Client, ManagedServer, Reply } from './support.ts';
 
 const ADMIN_ADDRESS = 'chief@corp.example';
@@ -69,6 +71,7 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
     assert.deepEqual(bodyOf(await chief.send('GET', VERIFY_SESSION_PATH)), {
       verified: true,
       passwordSet: false,
+      nickname: null,
       role: 'admin',
     });
 
@@ -76,6 +79,7 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
     assert.deepEqual(bodyOf(await member.send('GET', VERIFY_SESSION_PATH)), {
       verified: true,
       passwordSet: false,
+      nickname: null,
       role: 'member',
     });
   });
@@ -100,6 +104,7 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
       verified: true,
       passwordSet: true,
       role: 'admin',
+      nickname: null,
     });
   });
 
@@ -331,5 +336,67 @@ describe('end-to-end: accounts, passwords and the administrator', () => {
       ).status,
       403,
     );
+  });
+});
+
+describe('end-to-end: the nickname belongs to the account', () => {
+  let nicknameServer: ManagedServer | null = null;
+  let nicknameBase = '';
+
+  before(async () => {
+    const port = await freePort();
+    nicknameServer = startServer(port);
+    await waitHealthy(nicknameServer, port);
+    nicknameBase = `http://127.0.0.1:${String(port)}`;
+  });
+
+  after(async () => {
+    if (nicknameServer !== null) {
+      await stopServer(nicknameServer);
+    }
+  });
+
+  async function signedIn(address: string): Promise<Client> {
+    const client = createClient(nicknameBase, 'http://localhost:5173');
+    await client.send('POST', '/verify/request', { address });
+    const code = await codeFromLog(nicknameServer?.logs ?? [], address);
+    const confirmed = await client.send('POST', '/verify/confirm', { address, code });
+    assert.deepEqual(confirmed.body, { verified: true });
+    return client;
+  }
+
+  it('refuses to name an account for a person who is not signed in', async () => {
+    const anonymous = createClient(nicknameBase, 'http://localhost:5173');
+    assert.deepEqual(await anonymous.send('POST', ACCOUNT_NICKNAME_PATH, { name: '路人甲' }), {
+      status: 403,
+      body: { verified: false, reason: 'forbidden' },
+      cookie: null,
+    });
+  });
+
+  it('keeps the name across sessions, which is the whole point of owning it on the account', async () => {
+    const me = await signedIn('name.owner@corp.example');
+    const set = await me.send('POST', ACCOUNT_NICKNAME_PATH, { name: '  老張  ' });
+    assert.deepEqual(set.body, { nickname: '老張' }, 'the answer carries the stored name, not what was typed');
+
+    const session = await me.send('GET', VERIFY_SESSION_PATH);
+    assert.equal(bodyOf(session).nickname, '老張');
+
+    const refused = await me.send('POST', ACCOUNT_NICKNAME_PATH, { name: '名'.repeat(25) });
+    assert.equal(refused.status, 400);
+    assert.equal(bodyOf(session).nickname, '老張', 'a refused rename changed nothing');
+  });
+
+  it('shows the account name in the room even when the connection asks for another one', async () => {
+    const me = await signedIn('room.name@corp.example');
+    assert.deepEqual((await me.send('POST', ACCOUNT_NICKNAME_PATH, { name: '帳號名' })).body, { nickname: '帳號名' });
+
+    const address = `${nicknameBase.replace('http', 'ws')}${WS_PATH}`;
+    const client = new RoomClient(address, 'http://localhost:5173', {
+      cookie: `tell.session=${String(me.session)}`,
+    });
+    const welcome = await client.hello('t_nick', '連線想叫的別名');
+    assert.equal(welcome.self.name, '帳號名', 'the room still showed what the connection asked for');
+    client.terminate();
   });
 });

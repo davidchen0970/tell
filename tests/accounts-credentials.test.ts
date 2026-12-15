@@ -53,7 +53,7 @@ function auditRows(db: ReturnType<typeof openDatabase>, action: string) {
 }
 
 describe('account roles and migration', () => {
-  it('gains the 2 columns without losing a row that predates them', () => {
+  it('gains the 3 columns without losing a row that predates them', () => {
     const db = openDatabase(':memory:');
     db.exec(`create table account (address text primary key, created_at integer not null, verified_at integer);
              insert into account (address, created_at, verified_at) values ('old@corp.example', 11, 22);`);
@@ -62,6 +62,7 @@ describe('account roles and migration', () => {
       verifiedAt: 22,
       role: 'member',
       hasPassword: false,
+      displayName: null,
     });
     assert.equal(accounts.isAdministrator('old@corp.example'), false);
   });

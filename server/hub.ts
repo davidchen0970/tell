@@ -39,6 +39,7 @@ export interface SocketLike {
 
 export interface ConnectionIdentity {
   address: string;
+  displayName?: string | null;
 }
 
 export interface Presence {
@@ -192,12 +193,20 @@ export function createHub(options: HubOptions): Hub {
       return;
     }
 
-    const key = client.identity === null
+    const identity = client.identity;
+    const key = identity === null
       ? `anon:${String(issuedAnonymous += 1)}`
-      : `account:${client.identity.address}`;
+      : `account:${identity.address}`;
     const existing = presences.get(key);
     const sharing = existing !== undefined;
-    const presence = existing ?? newPresence(key, message.name);
+    const requested = identity?.displayName ?? message.name;
+    const presence = existing ?? newPresence(key, requested);
+    const renamed = sharing && identity?.displayName !== undefined
+      && identity.displayName !== null
+      && identity.displayName !== presence.member.name;
+    if (renamed) {
+      presence.member.name = resolveName(String(identity?.displayName));
+    }
     client.presence = presence;
     presence.clients.add(client);
     client.identified = true;
@@ -214,6 +223,9 @@ export function createHub(options: HubOptions): Hub {
       serverTime: now(),
     });
     if (sharing) {
+      if (renamed) {
+        broadcast({ type: 'members', members: members() });
+      }
       return;
     }
     announce('joined', `${member.name} 進入了房間`, client);

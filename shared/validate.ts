@@ -4,6 +4,7 @@ import {
   ID_PATTERN,
   MAX_RAW_MESSAGE_LENGTH,
   NAME_MAX_LENGTH,
+  NAME_MIN_LENGTH,
   REJECT_LABEL,
   TEXT_MAX_LENGTH,
   VERIFY_CODE_PATTERN,
@@ -455,6 +456,30 @@ export function parseSessionRevoke(raw: string): HttpOutcome<{ handle: string }>
     return { ok: false, reason: 'invalid_request' };
   }
   return { ok: true, value: { handle } };
+}
+
+export function parseNickname(value: unknown): { ok: true; value: string } | { ok: false; reason: HttpReject } {
+  if (typeof value !== 'string') {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const name = stripInvisible(value, false).replace(/\s+/g, ' ').trim();
+  const length = countChars(name);
+  if (length < NAME_MIN_LENGTH || length > NAME_MAX_LENGTH) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  if (containsUnsafeCodePoint(name)) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: name };
+}
+
+export function parseNicknameSet(raw: string): HttpOutcome<{ name: string }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const name = parseNickname(body['name']);
+  return name.ok ? { ok: true, value: { name: name.value } } : name;
 }
 
 export function parseRoomHandle(raw: string): HttpOutcome<{ handle: string }> {

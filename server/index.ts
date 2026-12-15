@@ -8,6 +8,7 @@ import type { RawData } from 'ws';
 import {
   ACCOUNT_ADMIN_RESET_PATH,
   ACCOUNT_LOGIN_PATH,
+  ACCOUNT_NICKNAME_PATH,
   ACCOUNT_PASSWORD_PATH,
   ACCOUNT_SESSION_REVOKE_PATH,
   ACCOUNT_SESSIONS_PATH,
@@ -38,6 +39,7 @@ import type { CreateReason, OwnerReason } from './rooms';
 import {
   parseAdminReset,
   parseLogin,
+  parseNicknameSet,
   parsePasswordSet,
   parseRoomCreate,
   parseRoomHandle,
@@ -219,6 +221,7 @@ function sessionView(token: string | null): {
   verified: boolean;
   passwordSet?: boolean;
   role?: AccountRole;
+  nickname?: string | null;
 } {
   const record = token === null ? null : sessions.resolve(token);
   if (record === null) {
@@ -229,6 +232,7 @@ function sessionView(token: string | null): {
     verified: true,
     passwordSet: view?.hasPassword === true,
     role: view?.role ?? 'member',
+    nickname: view?.displayName ?? null,
   };
 }
 
@@ -277,6 +281,21 @@ async function handleAccount(
       'set-cookie': issueSessionCookie(issued, SESSION_TTL_MS / 1000, COOKIE_OPTIONS),
     });
     res.end(JSON.stringify({ verified: true, passwordSet: true, role: outcome.role }));
+    return true;
+  }
+
+  if (pathname === ACCOUNT_NICKNAME_PATH) {
+    if (record === null || accounts.view(record.address) === null) {
+      sendJson(res, 403, { verified: false, reason: 'forbidden' });
+      return true;
+    }
+    const parsed = parseNicknameSet(body);
+    if (!parsed.ok) {
+      sendJson(res, 400, { verified: false, reason: parsed.reason });
+      return true;
+    }
+    accounts.setNickname(record.address, parsed.value.name);
+    sendJson(res, 200, { nickname: parsed.value.name });
     return true;
   }
 
@@ -578,6 +597,7 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
     || target.pathname === ACCOUNT_ADMIN_RESET_PATH
     || target.pathname === ACCOUNT_SESSIONS_PATH
     || target.pathname === ACCOUNT_SESSION_REVOKE_PATH
+    || target.pathname === ACCOUNT_NICKNAME_PATH
   ) {
     if (!(await handleAccount(req, res, target.pathname))) {
       sendJson(res, 403, { verified: false, reason: 'invalid_request' });
@@ -681,7 +701,10 @@ httpServer.on('upgrade', (req, socket, head) => {
       return;
     }
     const hub = roomHubs.forRoom(requestedRoom);
-    const clientState = hub.add(client, address === null ? undefined : { address });
+    const displayName = address === null ? null : accounts.view(address)?.displayName ?? null;
+    const clientState = hub.add(client, address === null
+      ? undefined
+      : { address, ...(displayName === null ? {} : { displayName }) });
     if (record !== null) {
       console.log(`[ws] 以已驗證的身分進入（來源 ${originLabel}）`);
     }

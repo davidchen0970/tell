@@ -107,7 +107,7 @@ ws 只會讓連線狀態機多處理兩種它本來不需要理的幀，而那�
 
 | 端點 | 請求 | 回應 |
 | :--- | :--- | :--- |
-| `GET /verify/session` | 無 | 有效憑證 `200 {"verified": true, "passwordSet": bool, "role": "member" \| "admin"}`；沒有或已過期 `200 {"verified": false}` |
+| `GET /verify/session` | 無 | 有效憑證 `200 {"verified": true, "passwordSet": bool, "role": "member" \| "admin", "nickname": string \| null}`；沒有或已過期 `200 {"verified": false}` |
 | `DELETE /verify/session` | 無 | 一律 `204`，並讓 cookie 過期；原本沒有憑證也是同一個回應 |
 
 `POST /verify/confirm` 成功時多 1 個 `Set-Cookie`，回應內容不變。這 3 個端點與驗證端點
@@ -150,6 +150,7 @@ ws 只會讓連線狀態機多處理兩種它本來不需要理的幀，而那�
 `password_changed`、`password_reset`（管理者代為重設）、`grant_admin`。
 
 | `GET /account/sessions` | 無，需憑證 | `200 {"sessions": [{"handle": "...", "createdAt": n, "expiresAt": n, "current": bool}]}`；沒有憑證 `403 forbidden` |
+| `POST /account/nickname` | `{"name": "..."}`，需憑證 | 成功 `200 {"nickname": "存進去的名字"}`；`400 invalid_request`（超過 24 個碼點、只有空白或只有隱形字元）；`403 forbidden`（沒有憑證） |
 | `POST /account/sessions/revoke` | `{"handle": "..."}`，需憑證 | `200 {"revoked": bool, "current": bool}`；識別符形狀不對 `400 invalid_request` |
 
 清單裡看到的是**識別符**：資料庫中那份憑證雜湊的前 10 個十六進位字元。它不是憑證、也不是憑證
@@ -274,6 +275,12 @@ ws 只會讓連線狀態機多處理兩種它本來不需要理的幀，而那�
 下行只多 1 個 `Member.verified`，未驗證時這個欄位直接缺席而不是 `false`。放的是 1 個布林，
 不是帳號識別符：名單上有 1 個穩定不變的帳號 id，等於讓任何人只要觀察幾天的名單就能把同
 一個人不同名稱的連線串起來，而那正是信箱驗證不該順手造成的事。
+
+**名稱屬於帳號**：有憑證的連線，房間裡顯示的是帳號上的暱稱，`hello.name` 一律被忽略。帳號還沒取
+暱稱時看到的仍是 `hello` 帶的名字，這是過渡期的行為，首頁那 1 期會把這條路一起收掉。改名之後**下
+1 條連線生效**：同一帳號的既有連線不會被踢，但它下次進入任何房間時帶來的就是新名字，名冊會隨之
+更新並整份重送。把名稱放在連線層是最初的作法，實測到的結果是同一個人換 1 個瀏覽器就以 2 個名字
+出現在同一個房間裡。
 
 帶著已過期或無法辨識的憑證連線，視為匿名連線，不額外報錯。前端用 `GET /verify/session`
 自己查，才能把「你已經登出」講給使用者聽，而不是讓他在房間裡以為自己已驗證。
