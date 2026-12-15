@@ -6,7 +6,17 @@ import {
   REJECT_LABEL,
   TEXT_MAX_LENGTH,
 } from './protocol';
-import type { ClientMessage, ClientMsgId, Epoch, RejectCode } from './protocol';
+import type {
+  ChatEntry,
+  ClientMessage,
+  ClientMsgId,
+  Epoch,
+  Member,
+  RejectCode,
+  SelfIdentity,
+  ServerMessage,
+  SystemEntry,
+} from './protocol';
 
 export interface ParseFailure {
   code: RejectCode;
@@ -168,5 +178,125 @@ export function parseClientMessage(raw: string): ParseOutcome {
       return parsePing(payload);
     default:
       return fail('invalid_type');
+  }
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isMember(value: unknown): value is Member {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return isString(value['id']) && isString(value['name']) && isNumber(value['joinedAt']);
+}
+
+function isMemberList(value: unknown): value is Member[] {
+  return Array.isArray(value) && value.every(isMember);
+}
+
+function isChatEntry(value: unknown): value is ChatEntry {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    isString(value['id']) &&
+    isString(value['senderId']) &&
+    isString(value['senderName']) &&
+    isString(value['text']) &&
+    isNumber(value['sentAt'])
+  );
+}
+
+function isChatEntryList(value: unknown): value is ChatEntry[] {
+  return Array.isArray(value) && value.every(isChatEntry);
+}
+
+function isSystemEntry(value: unknown): value is SystemEntry {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const kind = value['kind'];
+  return (
+    isString(value['id']) &&
+    isString(value['text']) &&
+    isNumber(value['sentAt']) &&
+    (kind === 'joined' || kind === 'left' || kind === 'notice')
+  );
+}
+
+function isRejectCode(value: unknown): value is RejectCode {
+  return isString(value) && value in REJECT_LABEL;
+}
+
+function parseSelf(value: unknown): SelfIdentity | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const { id, tempId, name } = value;
+  return isString(id) && isString(tempId) && isString(name) ? { id, tempId, name } : null;
+}
+
+function parseWelcome(source: Record<string, unknown>): ServerMessage | null {
+  const { epoch, self, members, historyMode, history, serverTime } = source;
+  if (!isString(epoch) || !isNumber(serverTime)) {
+    return null;
+  }
+  if ((historyMode !== 'full' && historyMode !== 'delta') || !isChatEntryList(history)) {
+    return null;
+  }
+  const identity = parseSelf(self);
+  if (identity === null || !isMemberList(members)) {
+    return null;
+  }
+  return { type: 'welcome', epoch, self: identity, members, historyMode, history, serverTime };
+}
+
+function parseError(source: Record<string, unknown>): ServerMessage | null {
+  const { code, message, clientMsgId } = source;
+  if (!isRejectCode(code) || !isString(message)) {
+    return null;
+  }
+  if (clientMsgId === undefined) {
+    return { type: 'error', code, message };
+  }
+  return isString(clientMsgId) ? { type: 'error', code, message, clientMsgId } : null;
+}
+
+export function parseServerMessage(raw: string): ServerMessage | null {
+  if (raw.length === 0 || raw.length > MAX_RAW_MESSAGE_LENGTH) {
+    return null;
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(payload)) {
+    return null;
+  }
+
+  switch (payload['type']) {
+    case 'welcome':
+      return parseWelcome(payload);
+    case 'chat':
+      return isChatEntry(payload['entry']) ? { type: 'chat', entry: payload['entry'] } : null;
+    case 'system':
+      return isSystemEntry(payload['entry']) ? { type: 'system', entry: payload['entry'] } : null;
+    case 'members':
+      return isMemberList(payload['members']) ? { type: 'members', members: payload['members'] } : null;
+    case 'error':
+      return parseError(payload);
+    case 'pong':
+      return isNumber(payload['serverTime']) ? { type: 'pong', serverTime: payload['serverTime'] } : null;
+    default:
+      return null;
   }
 }
