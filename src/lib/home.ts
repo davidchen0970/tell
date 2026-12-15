@@ -1,5 +1,6 @@
 import { PASSWORD_MIN_LENGTH, SYSTEM_ROOM_HANDLE } from '../../shared/protocol';
-import { countChars } from '../../shared/validate';
+import type { AccountRole, RoomVisibility } from '../../shared/protocol';
+import { countChars, parseNickname, parseRoomName } from '../../shared/validate';
 
 export type RoomRole = 'owner' | 'member' | null;
 
@@ -159,4 +160,140 @@ export function roomLabel(room: RoomCard): string {
     return '我是房東';
   }
   return room.visibility === 'public' ? '公開' : room.visibility === 'invite' ? '受邀制' : '不列榜';
+}
+
+export interface AccountLine {
+  nickname: string | null;
+  role: AccountRole;
+}
+
+export interface PasswordFacts {
+  draft: string;
+  twice: string;
+  verdict: PasswordDraftState;
+  length: number;
+}
+
+export interface NameFacts {
+  value: string;
+  normalized: string;
+  ok: boolean;
+  length: number;
+}
+
+export interface CreateFacts {
+  name: string;
+  normalized: string;
+  ok: boolean;
+  touched: boolean;
+  visibility: RoomVisibility;
+}
+
+export interface JoinFacts {
+  handle: string;
+  trimmed: string;
+}
+
+export interface RoomsFacts {
+  mine: RoomCard[];
+  publicRooms: RoomCard[];
+  create: CreateFacts;
+  join: JoinFacts;
+}
+
+export interface PageFrame {
+  account: AccountLine | null;
+  error: string | null;
+}
+
+export type HomeBody =
+  | { kind: 'signing-in' }
+  | { kind: 'setting-password'; password: PasswordFacts }
+  | { kind: 'naming'; name: NameFacts }
+  | { kind: 'rooms'; rooms: RoomsFacts };
+
+export type HomeView = { kind: 'loading' } | { kind: 'page'; frame: PageFrame; body: HomeBody };
+
+export interface DraftFacts {
+  nickname: string;
+  password: string;
+  passwordTwice: string;
+  createName: string;
+  createVisibility: RoomVisibility;
+  joinHandle: string;
+}
+
+export function buildHomeView(input: {
+  session: SessionFacts & { role: AccountRole };
+  error: string | null;
+  drafts: DraftFacts;
+  lists: RoomLists;
+}): HomeView {
+  const stage = homeStage(input.session);
+  if (stage === 'loading') {
+    return { kind: 'loading' };
+  }
+
+  const frame: PageFrame = {
+    account: input.session.verified ? { nickname: input.session.nickname, role: input.session.role } : null,
+    error: input.error,
+  };
+
+  if (stage === 'signing-in') {
+    return { kind: 'page', frame, body: { kind: 'signing-in' } };
+  }
+
+  if (stage === 'setting-password') {
+    return {
+      kind: 'page',
+      frame,
+      body: {
+        kind: 'setting-password',
+        password: {
+          draft: input.drafts.password,
+          twice: input.drafts.passwordTwice,
+          verdict: passwordDraftState(input.drafts.password, input.drafts.passwordTwice),
+          length: countChars(input.drafts.password),
+        },
+      },
+    };
+  }
+
+  if (stage === 'naming') {
+    const checked = parseNickname(input.drafts.nickname);
+    return {
+      kind: 'page',
+      frame,
+      body: {
+        kind: 'naming',
+        name: {
+          value: input.drafts.nickname,
+          normalized: checked.ok ? checked.value : '',
+          ok: checked.ok,
+          length: countChars(input.drafts.nickname),
+        },
+      },
+    };
+  }
+
+  const checkedCreate = parseRoomName(input.drafts.createName);
+  return {
+    kind: 'page',
+    frame,
+    body: {
+      kind: 'rooms',
+      rooms: {
+        mine: input.lists.mine,
+        publicRooms: input.lists.public,
+        create: {
+          name: input.drafts.createName,
+          normalized: checkedCreate.ok ? checkedCreate.value : '',
+          ok: checkedCreate.ok,
+          touched: input.drafts.createName.length > 0,
+          visibility: input.drafts.createVisibility,
+        },
+        join: { handle: input.drafts.joinHandle, trimmed: input.drafts.joinHandle.trim() },
+      },
+    },
+  };
 }

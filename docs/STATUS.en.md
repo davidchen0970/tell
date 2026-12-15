@@ -17,8 +17,8 @@ hand-copied number cannot update itself after the next change, and
 | :--- | :--- |
 | Unit tests | 356 cases, 66 suites, 0 failed |
 | End-to-end tests | 68 cases, 14 suites, 0 failed |
-| Product code | 6591 lines |
-| Test code | 6634 lines |
+| Product code | 6855 lines |
+| Test code | 6635 lines |
 | Production dependencies | 3 packages |
 | Development dependencies | 11 packages |
 | Minimum Node version | 24.0.0 |
