@@ -13,6 +13,16 @@ export const DEV_SAME_MACHINE_ORIGINS = [
   `http://127.0.0.1:${String(DEV_PORT)}`,
   `https://127.0.0.1:${String(DEV_PORT)}`,
 ];
+export const ROOM_NAME_MIN_LENGTH = 1;
+export const ROOM_NAME_MAX_LENGTH = 32;
+export const ROOMS_PER_ACCOUNT = 20;
+export const ROOM_MEMBERS_MAX = 50;
+export const ROOM_HANDLE_BYTES = 8;
+
+export type RoomVisibility = 'public' | 'link' | 'invite';
+
+export const ROOM_VISIBILITIES: RoomVisibility[] = ['public', 'link', 'invite'];
+
 export const VERIFY_PATH_PREFIX = '/verify';
 export const ACCOUNT_PATH_PREFIX = '/account';
 export const ACCOUNT_LOGIN_PATH = '/account/login';

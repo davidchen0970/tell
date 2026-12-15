@@ -8,7 +8,7 @@ import {
   TEXT_MAX_LENGTH,
   VERIFY_CODE_PATTERN,
 } from './protocol';
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './protocol';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, ROOM_NAME_MAX_LENGTH, ROOM_NAME_MIN_LENGTH } from './protocol';
 import type { AuthFailure, VerifyFailure } from './protocol';
 import type {
   ChatEntry,
@@ -381,6 +381,21 @@ function recordOf(raw: string): Record<string, unknown> | null {
     return null;
   }
   return parsed as Record<string, unknown>;
+}
+
+export function parseRoomName(value: unknown): { ok: true; value: string } | { ok: false; reason: HttpReject } {
+  if (typeof value !== 'string') {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const name = normalizeName(value);
+  const length = countChars(name);
+  if (length < ROOM_NAME_MIN_LENGTH || length > ROOM_NAME_MAX_LENGTH) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  if (containsUnsafeCodePoint(name)) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: name };
 }
 
 export function parseLogin(raw: string): HttpOutcome<{ address: string; password: string }> {
