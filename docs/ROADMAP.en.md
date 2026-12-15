@@ -57,7 +57,12 @@ this file is filed by shelf life, and the semantics of protocol fields do not li
    into these 3 values - 2 switches would leave 1 combination nobody can describe, 3 values cannot.
 8. Public rooms are listed on the home page for anybody to pick, and the home page is also the sign-in
    page: a person who is not signed in sees no room list at all.
-9. The existing single history is cleared and rooms start fresh - no move, and no preserved "old lobby".
+9. The existing single history is cleared and rooms start fresh - no move, and no preserved "old
+   lobby". In implementation the old rows are **exported to a file before the clear**, because the
+   history table's primary key has to gain the room dimension and SQLite cannot alter a primary key -
+   the table is rebuilt either way, so the old data leaves behind something that can be read back. That
+   file guards against a wrong migration, not against disk loss (it sits on the same disk), and no
+   document should describe it as a backup system.
 10. An account may hold 20 **active** rooms and a room may hold 50 members; an owner is never subject
     to their own room's member cap. Testing surfaced 1 side effect: deactivating returns the slot, so
     "deactivate then reopen" really does allow 1 more room. That is accepted here because it is
