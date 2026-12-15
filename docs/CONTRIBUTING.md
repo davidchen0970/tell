@@ -19,11 +19,16 @@ that gets skipped at 1 a.m.
 Subject:
 
 ```
-<type>: <imperative summary>
+<type>[(scope)]: <imperative summary>
 ```
 
-- `type` is one of `feat fix docs test chore refactor perf build ci revert`
-- at most 72 characters, no trailing period
+- `type` is one of `feat fix docs test chore refactor perf build ci revert`. The
+  list is closed: an area of the tree is a scope, not a type, so `scripts:` is
+  written `feat(scripts):` and `fix(scripts):`
+- scope is optional and names the area (`shared`, `server`, `web`, `e2e`,
+  `plan`). Where an older message carried one, keep carrying it: a rewrite that
+  drops a scope has lost information
+- at most 72 characters including the scope, no trailing period
 - describes the change, not the file that was touched
 
 Body: why, not what. The bodies in this repository answer at least one of these, and
