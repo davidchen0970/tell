@@ -44,7 +44,7 @@ function codeOf(raw: string): string {
 function failureOf(raw: string): Extract<ParseOutcome, { ok: false }> {
   const outcome = parseClientMessage(raw);
   if (outcome.ok) {
-    assert.fail(`預期被拒收，卻通過：${raw.slice(0, 60)}`);
+    assert.fail(`expected a rejection, it parsed: ${raw.slice(0, 60)}`);
   }
   return outcome;
 }
@@ -52,7 +52,7 @@ function failureOf(raw: string): Extract<ParseOutcome, { ok: false }> {
 function messageOf(raw: string): ClientMessage {
   const outcome = parseClientMessage(raw);
   if (!outcome.ok) {
-    assert.fail(`預期通過解析，卻被拒收（${outcome.failure.code}）`);
+    assert.fail(`expected it to parse, it was rejected (${outcome.failure.code})`);
   }
   return outcome.message;
 }
@@ -60,7 +60,7 @@ function messageOf(raw: string): ClientMessage {
 function helloOf(raw: string): HelloMessage {
   const message = messageOf(raw);
   if (message.type !== 'hello') {
-    assert.fail('預期是 hello 訊息');
+    assert.fail('expected a hello message');
   }
   return message;
 }
@@ -73,8 +73,8 @@ function helloFrame(name: string, tempId = 't_1'): string {
   return JSON.stringify({ type: 'hello', tempId, name });
 }
 
-describe('分層不變量', () => {
-  it('傳輸層上限必須寬於協議層最壞情況，否則細分錯誤永遠觸發不到', () => {
+describe('layering invariant', () => {
+  it('the transport layer ceiling must stay above the protocol layer worst case, or the distinct error categories can never fire', () => {
     const worstCaseRaw = chatFrame('"'.repeat(TEXT_MAX_LENGTH)).length;
     assert.ok(
       worstCaseRaw < MAX_RAW_MESSAGE_LENGTH,
@@ -82,21 +82,21 @@ describe('分層不變量', () => {
     );
   });
 
-  it('文字過長回 text_too_long，不得被陰影化成 invalid_json', () => {
+  it('over-long text answers text_too_long and must not be shadowed into invalid_json', () => {
     assert.equal(codeOf(chatFrame('a'.repeat(5000))), 'text_too_long');
   });
 
-  it('框架過大回 payload_too_large，與解析失敗區分', () => {
+  it('an oversized frame answers payload_too_large, distinct from a parse failure', () => {
     assert.equal(codeOf(chatFrame('a'.repeat(MAX_RAW_MESSAGE_LENGTH))), 'payload_too_large');
   });
 });
 
-describe('正常路徑', () => {
-  it('接受基本 hello', () => {
+describe('happy path', () => {
+  it('accepts a basic hello', () => {
     assert.equal(codeOf(helloFrame('小明')), 'ok');
   });
 
-  it('接受帶游標的 hello', () => {
+  it('accepts a hello that carries a cursor', () => {
     const raw = JSON.stringify({
       type: 'hello',
       tempId: 't_1',
@@ -113,7 +113,7 @@ describe('正常路徑', () => {
     });
   });
 
-  it('游標格式不合法時降級為全量快照，而不是拒絕整個 hello', () => {
+  it('an invalid cursor format degrades to a full snapshot instead of rejecting the whole hello', () => {
     const broken = helloOf(
       JSON.stringify({ type: 'hello', tempId: 't_1', name: '小明', knownEpoch: 'bad!' }),
     );
@@ -121,78 +121,78 @@ describe('正常路徑', () => {
     assert.equal(broken.knownSeq, undefined);
   });
 
-  it('只有 knownSeq 沒有 knownEpoch 時一併丟棄，避免誤判新舊', () => {
+  it('when only knownSeq is present without knownEpoch both are dropped, to avoid misjudging new against old', () => {
     const half = helloOf(
       JSON.stringify({ type: 'hello', tempId: 't_1', name: '小明', knownSeq: 7 }),
     );
     assert.equal(half.knownSeq, undefined);
   });
 
-  it('接受恰好在長度上限的訊息', () => {
+  it('accepts a message exactly at the length limit', () => {
     assert.equal(codeOf(chatFrame('a'.repeat(TEXT_MAX_LENGTH))), 'ok');
   });
 });
 
-describe('拒收路徑', () => {
-  it('比上限多 1 字即拒收', () => {
+describe('reject path', () => {
+  it('1 code point over the limit is rejected', () => {
     assert.equal(codeOf(chatFrame('a'.repeat(TEXT_MAX_LENGTH + 1))), 'text_too_long');
   });
 
-  it('純空白與空字串都算空訊息', () => {
+  it('whitespace only and an empty string both count as an empty message', () => {
     assert.equal(codeOf(chatFrame(`   ${CP.LF}  `)), 'invalid_text');
     assert.equal(codeOf(chatFrame('')), 'invalid_text');
   });
 
-  it('缺必要欄位與型別不符都拒收', () => {
+  it('a missing required field and a type mismatch are both rejected', () => {
     assert.equal(codeOf('{"type":"chat","text":"hi"}'), 'invalid_type');
     assert.equal(codeOf('{"type":"chat","clientMsgId":"c1"}'), 'invalid_text');
     assert.equal(codeOf('{"type":"chat","clientMsgId":"c1","text":{"a":1}}'), 'invalid_text');
   });
 
-  it('未知或缺失的 type 拒收', () => {
+  it('an unknown or a missing type is rejected', () => {
     assert.equal(codeOf('{"type":"exploit"}'), 'invalid_type');
     assert.equal(codeOf('{"text":"hi"}'), 'invalid_type');
   });
 
-  it('非物件的 JSON 一律拒收', () => {
+  it('JSON that is not an object is always rejected', () => {
     for (const raw of ['{"type":', 'null', '[1,2]', '42', '"hello"', '']) {
       assert.equal(codeOf(raw), 'invalid_json', `輸入 ${raw} 應被視為壞框架`);
     }
   });
 
-  it('tempId 限制在安全字元集，避免路徑與控制字元混入', () => {
+  it('tempId is restricted to a safe character set, so paths and control characters cannot get in', () => {
     assert.equal(codeOf(helloFrame('小明', '../../etc')), 'invalid_temp_id');
     assert.equal(codeOf(helloFrame('小明', 't'.repeat(65))), 'invalid_temp_id');
     assert.equal(codeOf(helloFrame('小明', 'has space')), 'invalid_temp_id');
   });
 
-  it('名稱被過濾後為空時拒收，而不是靜默換成預設名', () => {
+  it('a name that is empty after filtering is rejected, not silently replaced by a default name', () => {
     assert.equal(codeOf(helloFrame(CP.ZWSP + CP.ZWJ)), 'invalid_name');
     assert.equal(codeOf(helloFrame(CP.BEL + CP.ESC)), 'invalid_name');
     assert.equal(codeOf('{"type":"hello","tempId":"t_1","name":42}'), 'invalid_name');
   });
 
-  it('ping 的 sentAt 必須是有限數字', () => {
+  it('the sentAt of ping must be a finite number', () => {
     assert.equal(codeOf('{"type":"ping","sentAt":"x"}'), 'invalid_type');
     assert.equal(codeOf('{"type":"ping","sentAt":1e999}'), 'invalid_type');
     assert.equal(codeOf('{"type":"ping"}'), 'invalid_type');
   });
 });
 
-describe('拒收時要帶回 clientMsgId', () => {
-  it('文字過長帶回 clientMsgId，前端才能標記該則氣泡失敗', () => {
+describe('rejections carry clientMsgId back', () => {
+  it('over-long text echoes clientMsgId back, so the client can mark that bubble as failed', () => {
     assert.equal(failureOf(chatFrame('a'.repeat(5000), 'cX')).failure.clientMsgId, 'cX');
   });
 
-  it('每個拒收碼都有可直接顯示的文案', () => {
+  it('every reject code has a label that can be displayed as it is', () => {
     for (const [code, label] of Object.entries(REJECT_LABEL)) {
       assert.ok(label.length > 0, `${code} 缺少文案`);
     }
   });
 });
 
-describe('原型污染', () => {
-  it('特殊欄位不會污染原型，也不會混進解析結果', () => {
+describe('prototype pollution', () => {
+  it('special fields neither pollute the prototype nor get into the parsed result', () => {
     parseClientMessage(
       '{"__proto__":{"polluted":true},"type":"chat","clientMsgId":"c1","text":"hi"}',
     );
@@ -209,64 +209,64 @@ describe('原型污染', () => {
   });
 });
 
-describe('名稱正規化', () => {
-  it('折疊連續空白並修剪首尾', () => {
+describe('name normalisation', () => {
+  it('collapses runs of whitespace and trims both ends', () => {
     assert.equal(normalizeName('  張   三  '), '張 三');
   });
 
-  it('移除 ESC，避免名稱污染伺服器終端輸出', () => {
+  it('removes ESC, so a name cannot pollute the terminal output of the server', () => {
     assert.equal(normalizeName(`x${CP.ESC}[31mred`), 'x[31mred');
   });
 
-  it('移除 DEL、C1、BOM 與方向覆蓋', () => {
+  it('removes DEL, C1, BOM and directional overrides', () => {
     assert.equal(normalizeName(`a${CP.DEL}b`), 'ab');
     assert.equal(normalizeName(`x${CP.NEL}y`), 'xy');
     assert.equal(normalizeName(`${CP.BOM}小明`), '小明');
     assert.equal(normalizeName(`${CP.LRM}${CP.RLO}`), '');
   });
 
-  it('按碼點截斷，不會把 emoji 切成一半', () => {
+  it('truncates by code point, so an emoji is never cut in half', () => {
     assert.equal(countChars(normalizeName('名'.repeat(60))), NAME_MAX_LENGTH);
     assert.ok(normalizeName(`ab${'👋'.repeat(20)}`).endsWith('👋'));
   });
 });
 
-describe('訊息內容正規化', () => {
-  it('保留換行與 tab，讓多行內容不失真', () => {
+describe('message content normalisation', () => {
+  it('keeps newlines and tabs so that multi-line content is not distorted', () => {
     assert.equal(normalizeText(`第一行${CP.LF}第二行`), `第一行${CP.LF}第二行`);
     assert.equal(normalizeText(`a${CP.TAB}b`), `a${CP.TAB}b`);
   });
 
-  it('CRLF 與 CR 歸一成 LF', () => {
+  it('normalises CRLF and CR into LF', () => {
     assert.equal(normalizeText(`a${CP.CR}${CP.LF}b${CP.CR}c`), `a${CP.LF}b${CP.LF}c`);
   });
 
-  it('移除 NUL、零寬字元、方向覆蓋與 C1', () => {
+  it('removes NUL, zero-width characters, directional overrides and C1', () => {
     assert.equal(normalizeText(`a${CP.NUL}b`), 'ab');
     assert.equal(normalizeText(`a${CP.ZWJ}b`), 'ab');
     assert.equal(normalizeText(`abc${CP.RLO}def`), 'abcdef');
     assert.equal(normalizeText(`x${CP.NEL}y`), 'xy');
   });
 
-  it('修剪首尾空白', () => {
+  it('trims leading and trailing whitespace', () => {
     assert.equal(normalizeText(`${CP.LF}${CP.LF}  hi  ${CP.LF}`), 'hi');
   });
 });
 
-describe('訊息 id 編碼', () => {
-  it('可還原出 epoch 與序號', () => {
+describe('message id encoding', () => {
+  it('recovers the epoch and the sequence number', () => {
     const id = composeEntryId('ab12CD34', 42);
     assert.deepEqual(splitEntryId(id), { epoch: 'ab12CD34', seq: 42 });
     assert.equal(seqOf(id), 42);
     assert.equal(epochOf(id), 'ab12CD34');
   });
 
-  it('伺服器換過 epoch 時可辨識，據此決定全量重繪', () => {
+  it('a server that changed epoch is recognisable, and a full redraw is decided from that', () => {
     assert.equal(isSameEpoch(composeEntryId('aaaa1111', 5), composeEntryId('aaaa1111', 9)), true);
     assert.equal(isSameEpoch(composeEntryId('aaaa1111', 5), composeEntryId('bbbb2222', 1)), false);
   });
 
-  it('不合法的 id 回傳 null 與 -1，不拋例外', () => {
+  it('an invalid id returns null and -1 instead of throwing an exception', () => {
     assert.equal(splitEntryId('no-separator'), null);
     assert.equal(splitEntryId('ab12CD34.x'), null);
     assert.equal(splitEntryId('ab12CD34.-3'), null);

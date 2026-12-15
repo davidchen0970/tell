@@ -44,8 +44,8 @@ function harness(start = 1_700_000_000_000) {
 
 const NORMALIZED = 'reader.example+tag@mail-corp.com';
 
-describe('帳號與驗證碼', () => {
-  it('申請會透過發信介面送出 6 位驗證碼', () => {
+describe('accounts and verification codes', () => {
+  it('requesting sends a 6 digit verification code through the mailer interface', () => {
     const h = harness();
     const outcome = h.accounts.request(NORMALIZED, '127.0.0.1');
     assert.equal(outcome.ok, true);
@@ -53,7 +53,7 @@ describe('帳號與驗證碼', () => {
     assert.match(h.lastCode(), /^\d{6}$/);
   });
 
-  it('正確驗證碼讓地址進入已驗證狀態', () => {
+  it('the correct verification code puts the address into the verified state', () => {
     const h = harness();
     h.accounts.request(NORMALIZED, '127.0.0.1');
     const outcome = h.accounts.confirm(NORMALIZED, h.lastCode());
@@ -61,7 +61,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(h.accounts.verifiedAt(NORMALIZED), 1_700_000_000_000);
   });
 
-  it('同一個驗證碼不能用第二次', () => {
+  it('the same verification code cannot be used a 2nd time', () => {
     const h = harness();
     h.accounts.request(NORMALIZED, '127.0.0.1');
     const code = h.lastCode();
@@ -71,7 +71,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(again.reason, 'invalid_code');
   });
 
-  it('超過有效期間後驗證碼作廢', () => {
+  it('once the validity period is exceeded the verification code is void', () => {
     const h = harness();
     h.accounts.request(NORMALIZED, '127.0.0.1');
     const code = h.lastCode();
@@ -79,7 +79,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(h.accounts.confirm(NORMALIZED, code).ok, false);
   });
 
-  it('錯誤次數用盡後，即使驗證碼正確也失敗', () => {
+  it('after the wrong attempts are exhausted, confirming fails even when the verification code is correct', () => {
     const h = harness();
     h.accounts.request(NORMALIZED, '127.0.0.1');
     const code = h.lastCode();
@@ -89,7 +89,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(h.accounts.confirm(NORMALIZED, code).ok, false);
   });
 
-  it('未知地址與錯誤驗證碼給出完全相同的回應形狀', () => {
+  it('an unknown address and a wrong verification code give exactly the same response shape', () => {
     const h = harness();
     h.accounts.request(NORMALIZED, '127.0.0.1');
     const wrongCode = h.accounts.confirm(NORMALIZED, '000000');
@@ -97,7 +97,7 @@ describe('帳號與驗證碼', () => {
     assert.deepEqual(unknownAddress, wrongCode);
   });
 
-  it('60 秒內重複申請被限速，並回報要等多久', () => {
+  it('a repeat request within 60 seconds is rate limited and reports how long to wait', () => {
     const h = harness();
     assert.equal(h.accounts.request(NORMALIZED, '127.0.0.1').ok, true);
     const second = h.accounts.request(NORMALIZED, '127.0.0.1');
@@ -109,7 +109,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(h.accounts.request(NORMALIZED, '127.0.0.1').ok, true);
   });
 
-  it('同一地址每小時上限是 5 次', () => {
+  it('the hourly cap for one address is 5 requests', () => {
     const h = harness();
     for (let round = 0; round < 5; round += 1) {
       assert.equal(h.accounts.request(NORMALIZED, '127.0.0.1').ok, true, `第 ${String(round + 1)} 次應該放行`);
@@ -123,7 +123,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(h.accounts.request(NORMALIZED, '127.0.0.1').ok, true);
   });
 
-  it('同一來源每小時上限是 20 次，與地址各算各的', () => {
+  it('the hourly cap for one source is 20 requests, counted separately from the address', () => {
     const h = harness();
     for (let index = 0; index < VERIFY_SOURCE_HOURLY_LIMIT; index += 1) {
       const outcome = h.accounts.request(`person${String(index)}@example.com`, '10.0.0.9');
@@ -138,7 +138,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(otherSource.ok, true);
   });
 
-  it('資料庫裡找不到明文驗證碼', () => {
+  it('the plaintext verification code is nowhere to be found in the database', () => {
     const h = harness();
     h.accounts.request(NORMALIZED, '127.0.0.1');
     const code = h.lastCode();
@@ -150,7 +150,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(JSON.stringify(dumped).includes(code), false);
   });
 
-  it('重新申請讓舊驗證碼失效', () => {
+  it('requesting again invalidates the previous verification code', () => {
     const h = harness();
     h.accounts.request(NORMALIZED, '127.0.0.1');
     const stale = h.lastCode();
@@ -160,7 +160,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(h.accounts.confirm(NORMALIZED, h.lastCode()).ok, true);
   });
 
-  it('驗證碼綁定地址，拿別人身上的驗證碼不會過', () => {
+  it('a verification code is bound to its address, so a code issued to another address does not pass', () => {
     const h = harness();
     h.accounts.request('a@example.com', '127.0.0.1');
     const codeForA = h.lastCode();
@@ -169,7 +169,7 @@ describe('帳號與驗證碼', () => {
     assert.equal(h.accounts.confirm('b@example.com', codeForA).ok, false);
   });
 
-  it('沒申請過的地址驗證後仍回報未驗證', () => {
+  it('an address that never requested one still reports as unverified', () => {
     const h = harness();
     assert.equal(h.accounts.verifiedAt('ghost@example.com'), null);
   });

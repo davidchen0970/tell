@@ -123,14 +123,14 @@ function connect(h: ReturnType<typeof harness>): void {
   h.frame(welcome());
 }
 
-describe('連線與註冊', () => {
-  it('start 要求開啟連線，但不會自己偽造成功', () => {
+describe('connection and registration', () => {
+  it('start asks for the connection to be opened, but does not fake success on its own', () => {
     const h = harness();
     assert.deepEqual(h.kinds(h.dispatch({ kind: 'start' })), ['open_socket']);
     assert.equal(h.snapshot().phase, 'connecting');
   });
 
-  it('連線就緒後第一件事就是表明身分', () => {
+  it('the first thing after the socket opens is to declare identity', () => {
     const h = harness();
     h.dispatch({ kind: 'start' });
     const commands = h.dispatch({ kind: 'socket_open' });
@@ -140,7 +140,7 @@ describe('連線與註冊', () => {
     assert.deepEqual(h.lastHello(), { type: 'hello', tempId: 't_me', name: '小明' });
   });
 
-  it('收到 welcome 才進入 ready', () => {
+  it('ready is entered only once welcome arrives', () => {
     const h = harness();
     h.dispatch({ kind: 'start' });
     h.dispatch({ kind: 'socket_open' });
@@ -151,7 +151,7 @@ describe('連線與註冊', () => {
     assert.equal(h.snapshot().members.length, 2);
   });
 
-  it('重連完成後會重新表明身分，而不是沿用舊連線的狀態', () => {
+  it('a finished reconnect declares identity again, rather than reusing the state of the old connection', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'socket_closed' });
@@ -164,8 +164,8 @@ describe('連線與註冊', () => {
   });
 });
 
-describe('斷線重連', () => {
-  it('斷線立刻安排重試並進入 reconnecting', () => {
+describe('disconnect and reconnect', () => {
+  it('a disconnect schedules a retry immediately and enters reconnecting', () => {
     const h = harness();
     connect(h);
     const commands = h.dispatch({ kind: 'socket_closed' });
@@ -174,20 +174,20 @@ describe('斷線重連', () => {
     assert.equal(h.snapshot().phase, 'reconnecting');
   });
 
-  it('延遲依指數成長並封頂', () => {
+  it('the delay grows exponentially and is capped', () => {
     assert.equal(retryDelayMs(1, () => 0), RECONNECT_BASE_MS);
     assert.equal(retryDelayMs(2, () => 0), RECONNECT_BASE_MS * 2);
     assert.equal(retryDelayMs(3, () => 0), RECONNECT_BASE_MS * 4);
     assert.equal(retryDelayMs(30, () => 0), RECONNECT_CAP_MS);
   });
 
-  it('抖動讓同一輪的客戶端不會同一毫秒一起打回來', () => {
+  it('jitter stops clients of the same round from all coming back in the same millisecond', () => {
     assert.equal(retryDelayMs(1, () => 0), RECONNECT_BASE_MS);
     assert.equal(retryDelayMs(1, () => 1), RECONNECT_BASE_MS + 250);
     assert.ok(retryDelayMs(1, () => 0.4) > RECONNECT_BASE_MS);
   });
 
-  it('每次重試都翻倍，成功後才歸零', () => {
+  it('every retry doubles, and only a success resets it to zero', () => {
     const h = harness();
     connect(h);
 
@@ -210,7 +210,7 @@ describe('斷線重連', () => {
     assert.equal((afterSuccess.at(0) as { delayMs: number }).delayMs, RECONNECT_BASE_MS);
   });
 
-  it('重連後的 hello 帶上已知游標，讓伺服端只補缺口', () => {
+  it('the hello after reconnecting carries the known cursor so the server replays only the gap', () => {
     const h = harness();
     connect(h);
     h.frame({ type: 'chat', entry: entry(7, '對面的訊息') });
@@ -228,7 +228,7 @@ describe('斷線重連', () => {
     });
   });
 
-  it('伺服端換了 epoch 時仍報自己的游標，由伺服端決定改回全量', () => {
+  it('when the server has changed epoch the client still reports its own cursor, and the server decides to fall back to the full window', () => {
     const h = harness();
     connect(h);
     h.frame({ type: 'chat', entry: entry(3, '舊實例') });
@@ -244,7 +244,7 @@ describe('斷線重連', () => {
   });
 });
 
-describe('離線期間的送出', () => {
+describe('sending while offline', () => {
   function offlineHarness() {
     const h = harness();
     h.dispatch({ kind: 'start' });
@@ -252,7 +252,7 @@ describe('離線期間的送出', () => {
     return h;
   }
 
-  it('還沒連線時不送出，只排進待送佇列', () => {
+  it('nothing is sent while there is no connection, the message only joins the pending queue', () => {
     const h = offlineHarness();
 
     assert.deepEqual(h.sent, []);
@@ -260,14 +260,14 @@ describe('離線期間的送出', () => {
     assert.deepEqual(h.texts(), ['先打字']);
   });
 
-  it('排住的訊息會標成送出中，不會假裝已成功', () => {
+  it('a queued message is marked as sending, and does not pretend to have succeeded', () => {
     const h = offlineHarness();
     const row = h.chatRows().at(0);
 
     assert.equal(row?.state, 'sending');
   });
 
-  it('進入 ready 後自動補送，順序與輸入一致', () => {
+  it('once in ready the queue is flushed automatically, in the same order the messages were entered', () => {
     const h = offlineHarness();
     h.dispatch({ kind: 'local_send', clientMsgId: 'q2', text: '第二則' });
     h.dispatch({ kind: 'socket_open' });
@@ -280,7 +280,7 @@ describe('離線期間的送出', () => {
     );
   });
 
-  it('斷線前已發出但未收到回執的，重連後會重發', () => {
+  it('what was sent before the disconnect without an acknowledgement is resent after reconnecting', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'local_send', clientMsgId: 'x1', text: '斷線前' });
@@ -293,7 +293,7 @@ describe('離線期間的送出', () => {
     assert.equal(h.sent.filter((raw) => raw.includes('x1')).length, 2);
   });
 
-  it('送出時立刻插入本地氣泡，不等伺服端回執', () => {
+  it('sending inserts the local bubble immediately, without waiting for the server acknowledgement', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'local_send', clientMsgId: 'y1', text: '我發的' });
@@ -305,8 +305,8 @@ describe('離線期間的送出', () => {
   });
 });
 
-describe('樂觀氣泡的認領', () => {
-  it('伺服端回執帶同一個 clientMsgId 時替換本地氣泡，不多出一則', () => {
+describe('claiming optimistic bubbles', () => {
+  it('when the server acknowledgement carries the same clientMsgId the local bubble is replaced, so no extra message appears', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'local_send', clientMsgId: 'z1', text: ' Hello ' });
@@ -322,7 +322,7 @@ describe('樂觀氣泡的認領', () => {
     assert.equal(h.snapshot().queuedCount, 0);
   });
 
-  it('認領後以伺服端的時間戳為準', () => {
+  it('after claiming, the server timestamp is the one that counts', () => {
     const h = harness();
     connect(h);
     h.setNow(START + 90_000);
@@ -334,7 +334,7 @@ describe('樂觀氣泡的認領', () => {
     assert.equal(h.snapshot().rows.at(0)?.sentAt, START + 6_000);
   });
 
-  it('拒收時把那一則標成失敗並顯示原因，其他則不受影響', () => {
+  it('a rejection marks that message as failed and shows the reason, and the other messages are unaffected', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'local_send', clientMsgId: 'ok1', text: '正常' });
@@ -349,7 +349,7 @@ describe('樂觀氣泡的認領', () => {
     assert.match(h.snapshot().lastError ?? '', /1000/);
   });
 
-  it('不帶 clientMsgId 的錯誤只顯示在連線列，不污染任何一則氣泡', () => {
+  it('an error without clientMsgId shows only on the connection banner and pollutes no bubble', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'local_send', clientMsgId: 'p1', text: '還在路上' });
@@ -359,7 +359,7 @@ describe('樂觀氣泡的認領', () => {
     assert.equal(h.chatRows().at(0)?.state, 'sending');
   });
 
-  it('自己連發兩則相同文字也不會認錯', () => {
+  it('sending the same text in 2 back-to-back messages oneself still does not claim the wrong one', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'local_send', clientMsgId: 'dup1', text: '同一句' });
@@ -373,8 +373,8 @@ describe('樂觀氣泡的認領', () => {
   });
 });
 
-describe('列表內容與順序', () => {
-  it('全量快照直接取代現有內容，但保留還在路上的氣泡', () => {
+describe('list content and ordering', () => {
+  it('a full window replaces the existing content outright, but keeps the bubbles still on their way', () => {
     const h = harness();
     connect(h);
     h.frame({ type: 'chat', entry: entry(1, '舊的') });
@@ -384,7 +384,7 @@ describe('列表內容與順序', () => {
     assert.deepEqual(h.texts(), ['新的', '更新的', '還沒送達']);
   });
 
-  it('增量快照接在後面，不清空既有內容', () => {
+  it('a delta window is appended at the end and does not clear the existing content', () => {
     const h = harness();
     connect(h);
     h.frame({ type: 'chat', entry: entry(1, '第一則') });
@@ -393,7 +393,7 @@ describe('列表內容與順序', () => {
     assert.deepEqual(h.texts(), ['第一則', '第二則']);
   });
 
-  it('同一個訊息 id 重複送達只會出現一次', () => {
+  it('the same message id delivered over and over appears only once', () => {
     const h = harness();
     connect(h);
     const received = entry(4, '重複送達');
@@ -404,7 +404,7 @@ describe('列表內容與順序', () => {
     assert.deepEqual(h.texts(), ['重複送達']);
   });
 
-  it('本地待送氣泡永遠排在最後，不受序號影響', () => {
+  it('local pending bubbles are always ordered last, unaffected by sequence numbers', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'local_send', clientMsgId: 'tail', text: '我還沒送出去' });
@@ -413,7 +413,7 @@ describe('列表內容與順序', () => {
     assert.deepEqual(h.texts(), ['伺服端的舊訊息', '我還沒送出去']);
   });
 
-  it('系統公告插入列表但不影響待送計數', () => {
+  it('a system announcement is inserted into the list but does not affect the pending count', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'local_send', clientMsgId: 'w1', text: '排隊中' });
@@ -426,7 +426,7 @@ describe('列表內容與順序', () => {
     assert.equal(h.snapshot().queuedCount, 1);
   });
 
-  it('在線名單整份替換', () => {
+  it('the whole presence list is replaced', () => {
     const h = harness();
     connect(h);
     h.frame({ type: 'members', members: [member('m9', '小明')] });
@@ -437,7 +437,7 @@ describe('列表內容與順序', () => {
     );
   });
 
-  it('自己的訊息標記為 mine，別人的不是', () => {
+  it('my own messages are marked mine, those from others are not', () => {
     const h = harness();
     connect(h);
     h.frame({ type: 'chat', entry: entry(1, '我的', { senderId: 'm9' }) });
@@ -450,8 +450,8 @@ describe('列表內容與順序', () => {
   });
 });
 
-describe('對不可信輸入的態度', () => {
-  it('解不了的框架計數並忽略，不會讓介面掛掉', () => {
+describe('the stance on untrusted input', () => {
+  it('a frame that cannot be parsed is counted and ignored, and does not take the interface down', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'frame_raw', raw: '{不是 JSON' });
@@ -463,7 +463,7 @@ describe('對不可信輸入的態度', () => {
     assert.equal(h.snapshot().self?.id, 'm9');
   });
 
-  it('缺欄位的 welcome 不會把已建立的狀態清掉', () => {
+  it('a welcome with missing fields does not wipe the state already established', () => {
     const h = harness();
     connect(h);
     h.dispatch({ kind: 'frame_raw', raw: JSON.stringify({ type: 'welcome' }) });
@@ -473,7 +473,7 @@ describe('對不可信輸入的態度', () => {
     assert.equal(h.snapshot().phase, 'ready');
   });
 
-  it('不認識的訊息種類被忽略', () => {
+  it('an unrecognised message kind is ignored', () => {
     const h = harness();
     connect(h);
     h.frame({ type: 'future_feature', serverTime: 1 } as unknown as ServerMessage);

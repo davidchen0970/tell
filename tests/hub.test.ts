@@ -58,7 +58,7 @@ function framesOf<K extends ServerMessage['type']>(socket: FakeSocket, type: K):
 function lastOf<K extends ServerMessage['type']>(socket: FakeSocket, type: K): Frame<K> {
   const frame = framesOf(socket, type).at(-1);
   if (frame === undefined) {
-    assert.fail(`預期收到 ${type}，但一筆都沒有`);
+    assert.fail(`expected a ${type} frame, got none`);
   }
   return frame;
 }
@@ -82,7 +82,7 @@ function chatEntries(socket: FakeSocket): ChatEntry[] {
 function lastChat(socket: FakeSocket): ChatEntry {
   const entry = chatEntries(socket).at(-1);
   if (entry === undefined) {
-    assert.fail('預期收到 chat，但一筆都沒有');
+    assert.fail('expected a chat frame, got none');
   }
   return entry;
 }
@@ -167,7 +167,7 @@ function firstHistorySeq(hub: Hub): number {
   return first === undefined ? 0 : seqOf(first.id);
 }
 
-describe('歷史視窗', () => {
+describe('history window', () => {
   function filled(limit: number, count: number) {
     const history = createHistory(EPOCH, limit);
     for (let index = 0; index < count; index += 1) {
@@ -182,17 +182,17 @@ describe('歷史視窗', () => {
     return history;
   }
 
-  it('超出上限的舊訊息被裁掉', () => {
+  it('old messages beyond the limit are trimmed off', () => {
     assert.equal(filled(3, 5).size(), 3);
   });
 
-  it('游標早於保留範圍時無法判斷缺口，改回全量', () => {
+  it('when the cursor is older than the retained range the gap cannot be determined, so it falls back to the full window', () => {
     const window = filled(3, 5).recover(0);
     assert.equal(window.mode, 'full');
     assert.equal(window.entries.length, 3);
   });
 
-  it('游標剛好接到保留範圍的第一筆之前時可回增量', () => {
+  it('when the cursor lands just before the first retained entry it can answer with a delta', () => {
     const window = filled(3, 5).recover(2);
     assert.equal(window.mode, 'delta');
     assert.deepEqual(
@@ -201,17 +201,17 @@ describe('歷史視窗', () => {
     );
   });
 
-  it('游標已是最新時回傳空的增量', () => {
+  it('when the cursor is already at the newest message it returns an empty delta', () => {
     const window = filled(3, 5).recover(5);
     assert.equal(window.mode, 'delta');
     assert.deepEqual(window.entries, []);
   });
 
-  it('沒有歷史時回全量空陣列', () => {
+  it('with no history it answers full with an empty array', () => {
     assert.deepEqual(createHistory(EPOCH).recover(0), { mode: 'full', entries: [] });
   });
 
-  it('回傳的都是副本，呼叫端改動不會污染歷史', () => {
+  it('everything it returns is a copy, so changes by the caller do not pollute the history', () => {
     const history = filled(3, 5);
     const snapshot = history.recent();
     snapshot.length = 0;
@@ -225,8 +225,8 @@ describe('歷史視窗', () => {
   });
 });
 
-describe('進入房間', () => {
-  it('hello 之後收到自己的身分與空歷史', () => {
+describe('joining the room', () => {
+  it('after hello it receives its own identity and an empty history', () => {
     const { hub } = makeHub();
     const { socket } = join(hub);
     const welcome = welcomeOf(socket);
@@ -240,7 +240,7 @@ describe('進入房間', () => {
     assert.equal(welcome.serverTime, START);
   });
 
-  it('自己不會收到自己的加入提示，其他人會', () => {
+  it('the joiner does not receive their own joined announcement, everyone else does', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_1', '小明');
     const second = join(hub, 't_2', '小美');
@@ -251,7 +251,7 @@ describe('進入房間', () => {
     assert.equal(systemEntries(first.socket)[0]?.kind, 'joined');
   });
 
-  it('其他人收到的是加入後的完整名單', () => {
+  it('what the others receive is the full presence list after the join', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_1', '小明');
     join(hub, 't_2', '小美');
@@ -259,7 +259,7 @@ describe('進入房間', () => {
     assert.deepEqual(namesOf(membersOf(first.socket)), ['小明', '小美']);
   });
 
-  it('第二個同名者自動加後綴，第一個人不受影響', () => {
+  it('the 2nd member with the same name gets a suffix automatically, the first one is unaffected', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_1', '小明');
     const second = join(hub, 't_2', '小明');
@@ -268,7 +268,7 @@ describe('進入房間', () => {
     assert.equal(welcomeOf(second.socket).self.name, '小明 (2)');
   });
 
-  it('加上後綴後仍不超過名稱長度上限', () => {
+  it('even with the suffix added it still does not exceed the name length limit', () => {
     const { hub } = makeHub();
     const long = '名'.repeat(24);
     join(hub, 't_1', long);
@@ -279,7 +279,7 @@ describe('進入房間', () => {
     assert.equal(Array.from(name).length, 24);
   });
 
-  it('第 3 個同名者拿到 (3) 而不是重複的 (2)', () => {
+  it('the 3rd member with the same name gets (3) instead of a duplicate (2)', () => {
     const { hub } = makeHub();
     join(hub, 't_1', '小明');
     join(hub, 't_2', '小明');
@@ -288,7 +288,7 @@ describe('進入房間', () => {
     assert.equal(welcomeOf(third.socket).self.name, '小明 (3)');
   });
 
-  it('未送 hello 前的一切要求都被擋下', () => {
+  it('anything requested before hello is sent is blocked', () => {
     const { hub } = makeHub();
     const socket = new FakeSocket();
     const client = hub.add(socket);
@@ -297,7 +297,7 @@ describe('進入房間', () => {
     assert.equal(codeOf(socket), 'not_identified');
   });
 
-  it('重複 hello 不會產生第 2 個身分', () => {
+  it('a repeated hello does not create a 2nd identity', () => {
     const { hub } = makeHub();
     const { socket, client } = join(hub);
     hub.ingest(client, helloFrame('t_1', '小明'));
@@ -307,7 +307,7 @@ describe('進入房間', () => {
     assert.equal(hub.onlineCount(), 1);
   });
 
-  it('沒進過房間的人不計入在線名單', () => {
+  it('a person who never joined the room is not counted in the presence list', () => {
     const { hub } = makeHub();
     hub.add(new FakeSocket());
 
@@ -315,8 +315,8 @@ describe('進入房間', () => {
   });
 });
 
-describe('訊息廣播', () => {
-  it('發送者自己也會收到一份，且帶回原 clientMsgId', () => {
+describe('message broadcast', () => {
+  it('the sender receives a copy too, and it carries the original clientMsgId back', () => {
     const { hub } = makeHub();
     const sender = join(hub, 't_1', '小明');
     join(hub, 't_2', '小美');
@@ -326,7 +326,7 @@ describe('訊息廣播', () => {
     assert.equal(lastChat(sender.socket).clientMsgId, 'my-42');
   });
 
-  it('房內每個人拿到同一份內容與同一個 id', () => {
+  it('everyone in the room gets the same content and the same id', () => {
     const { hub } = makeHub();
     const sender = join(hub, 't_1', '小明');
     const other = join(hub, 't_2', '小美');
@@ -337,7 +337,7 @@ describe('訊息廣播', () => {
     assert.equal(lastChat(other.socket).senderId, welcomeOf(sender.socket).self.id);
   });
 
-  it('id 單調遞增，排序不依賴客戶端時鐘', () => {
+  it('ids increase monotonically, so ordering does not depend on the client clock', () => {
     const { hub } = makeHub();
     const { client, socket } = join(hub);
     hub.ingest(client, chatFrame('第一則', 'c1'));
@@ -350,19 +350,19 @@ describe('訊息廣播', () => {
     assert.ok(first !== undefined && second !== undefined && seqOf(second) > seqOf(first));
   });
 
-  it('加入公告會佔用序號，所以訊息序號本來就不連續', () => {
+  it('a joined announcement consumes a sequence number, so message sequence numbers are not contiguous to begin with', () => {
     const { hub } = makeHub();
     const { client } = join(hub);
     hub.ingest(client, chatFrame('第一則', 'c1'));
     const entry = hub.history.recent().at(0);
     if (entry === undefined) {
-      assert.fail('應該留下一則歷史');
+      assert.fail('the history should keep 1 entry');
     }
 
-    assert.ok(seqOf(entry.id) > 1, '進入房間的公告已先佔掉序號');
+    assert.ok(seqOf(entry.id) > 1, 'the joined announcement already consumed a sequence number');
   });
 
-  it('送出的文字是經過正則化的版本，不是原始輸入', () => {
+  it('the text that goes out is the normalised version, not the raw input', () => {
     const { hub } = makeHub();
     const { client, socket } = join(hub);
     hub.ingest(client, chatFrame('  兩側空白  '));
@@ -370,7 +370,7 @@ describe('訊息廣播', () => {
     assert.equal(lastChat(socket).text, '兩側空白');
   });
 
-  it('訊息帶上伺服器的時間戳，不是客戶端的', () => {
+  it('a message carries the server timestamp, not the client one', () => {
     const { hub, clock } = makeHub();
     const { client, socket } = join(hub);
     clock.advance(5_000);
@@ -379,7 +379,7 @@ describe('訊息廣播', () => {
     assert.equal(lastChat(socket).sentAt, START + 5_000);
   });
 
-  it('拒收時帶回 clientMsgId，前端才能標記那一則氣泡', () => {
+  it('when it rejects it echoes clientMsgId back, so the client can mark that bubble', () => {
     const { hub } = makeHub();
     const { client, socket } = join(hub);
     hub.ingest(client, chatFrame('a'.repeat(TEXT_MAX_LENGTH + 1), 'bad-1'));
@@ -389,7 +389,7 @@ describe('訊息廣播', () => {
     assert.equal(failure.clientMsgId, 'bad-1');
   });
 
-  it('壞框架照樣回錯誤但不斷線', () => {
+  it('a malformed frame still gets an error but no disconnect', () => {
     const { hub } = makeHub();
     const { client, socket } = join(hub);
     hub.ingest(client, '{ 壞掉的 JSON');
@@ -399,7 +399,7 @@ describe('訊息廣播', () => {
     assert.equal(socket.terminated, false);
   });
 
-  it('未識別身分前先送 chat 不會被當成已上線的人廣播出去', () => {
+  it('a chat sent before its identity is recognised is not broadcast as if it came from someone online', () => {
     const { hub } = makeHub();
     const member = join(hub, 't_1', '小明');
     const ghost = new FakeSocket();
@@ -409,14 +409,14 @@ describe('訊息廣播', () => {
   });
 });
 
-describe('速限', () => {
+describe('rate limit', () => {
   function flood(hub: Hub, client: ReturnType<Hub['add']>, idPrefix: string) {
     for (let index = 0; index < RATE_LIMIT_MAX_MESSAGES; index += 1) {
       hub.ingest(client, chatFrame(`第${String(index)}則`, `${idPrefix}${String(index)}`));
     }
   }
 
-  it('視窗內送滿上限後，下一則被拒並帶回 clientMsgId', () => {
+  it('after the limit is filled within the window the next message is refused and echoes clientMsgId back', () => {
     const { hub } = makeHub();
     const { client, socket } = join(hub);
     flood(hub, client, 'f');
@@ -430,7 +430,7 @@ describe('速限', () => {
     assert.equal(failure.clientMsgId, 'overflow');
   });
 
-  it('時間滑過視窗後自動恢復', () => {
+  it('once time slides past the window it recovers on its own', () => {
     const { hub, clock } = makeHub();
     const { client, socket } = join(hub);
     flood(hub, client, 'f');
@@ -441,7 +441,7 @@ describe('速限', () => {
     assert.equal(countOf(socket, 'chat'), RATE_LIMIT_MAX_MESSAGES + 1);
   });
 
-  it('速限逐條連線獨立計算', () => {
+  it('the rate limit is counted independently for each connection', () => {
     const { hub } = makeHub();
     const heavy = join(hub, 't_1', '忙碌者');
     const bystander = join(hub, 't_2', '旁觀者');
@@ -455,8 +455,8 @@ describe('速限', () => {
   });
 });
 
-describe('離場', () => {
-  it('其他人收到離開提示與新名單', () => {
+describe('leaving the room', () => {
+  it('the others receive the left announcement and the new presence list', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_1', '小明');
     const second = join(hub, 't_2', '小美');
@@ -468,7 +468,7 @@ describe('離場', () => {
     assert.deepEqual(namesOf(membersOf(second.socket)), ['小美']);
   });
 
-  it('離開的人自己不再收到公告', () => {
+  it('the person who left receives no further announcements', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_1', '小明');
     join(hub, 't_2', '小美');
@@ -479,7 +479,7 @@ describe('離場', () => {
     assert.equal(countOf(first.socket, 'system'), before);
   });
 
-  it('沒進過房間的人離開時不打擾任何人', () => {
+  it('when someone who never joined the room leaves, nobody is disturbed', () => {
     const { hub } = makeHub();
     const member = join(hub, 't_1', '小明');
     const lurkerClient = hub.add(new FakeSocket());
@@ -490,7 +490,7 @@ describe('離場', () => {
     assert.equal(countOf(member.socket, 'members'), 0);
   });
 
-  it('同一條連線重複結清只公告一次離開', () => {
+  it('settling the same connection twice announces left only once', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_1', '小明');
     const leaving = join(hub, 't_2', '小美');
@@ -502,7 +502,7 @@ describe('離場', () => {
     assert.equal(systemEntries(first.socket).filter((entry) => entry.kind === 'left').length, 1);
   });
 
-  it('只要同名者還在線上，後來者就得帶後綴', () => {
+  it('as long as a member with that name is still online, a later joiner has to carry a suffix', () => {
     const { hub } = makeHub();
     join(hub, 't_1', '小明');
     const collision = join(hub, 't_2', '小明');
@@ -511,7 +511,7 @@ describe('離場', () => {
     assert.equal(welcomeOf(join(hub, 't_3', '小明').socket).self.name, '小明 (2)');
   });
 
-  it('同名者全部離開後名字才被釋放', () => {
+  it('the name is released only after every member with that name has left', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_1', '小明');
     const collision = join(hub, 't_2', '小明');
@@ -521,7 +521,7 @@ describe('離場', () => {
     assert.equal(welcomeOf(join(hub, 't_3', '小明').socket).self.name, '小明');
   });
 
-  it('離開後在線人數下降', () => {
+  it('the online count drops after someone leaves', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_1', '小明');
     join(hub, 't_2', '小美');
@@ -532,8 +532,8 @@ describe('離場', () => {
   });
 });
 
-describe('同一個人的多條連線（匿名）', () => {
-  it('同一個 tempId 開 2 條匿名連線算 2 個成員', () => {
+describe('multiple connections from one person (anonymous)', () => {
+  it('2 anonymous connections from the same tempId count as 2 members', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_same', '小明');
     const second = join(hub, 't_same', '小明');
@@ -543,7 +543,7 @@ describe('同一個人的多條連線（匿名）', () => {
     assert.deepEqual(namesOf(welcomeOf(second.socket).members), ['小明', '小明 (2)']);
   });
 
-  it('每條連線拿到自己的 tempId，成員 id 才是共用的那半', () => {
+  it('each connection gets its own tempId, the member id is the shared half', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_same', '小明');
     const second = join(hub, 't_other', '小明');
@@ -556,7 +556,7 @@ describe('同一個人的多條連線（匿名）', () => {
     );
   });
 
-  it('斷掉其中 1 條，另一條的成員身分不受影響', () => {
+  it('dropping 1 of the two connections does not affect the member identity of the other', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_same', '小明');
     const second = join(hub, 't_same', '小明');
@@ -567,7 +567,7 @@ describe('同一個人的多條連線（匿名）', () => {
     assert.equal(welcomeOf(second.socket).self.id, membersOf(second.socket)[0]?.id);
   });
 
-  it('匿名連線的速限各算各的，1 條被擋不會連累另一條', () => {
+  it('anonymous connections are rate limited separately, 1 blocked connection does not implicate the other', () => {
     const { hub } = makeHub();
     const first = join(hub, 't_same', '小明');
     const second = join(hub, 't_same', '小明');
@@ -583,10 +583,10 @@ describe('同一個人的多條連線（匿名）', () => {
   });
 });
 
-describe('已驗證身分的在場群組', () => {
+describe('presence group of a verified identity', () => {
   const ADDR = 'reader@corp.example';
 
-  it('同一帳號的第 2 條連線算同一個成員，且不再公告進入', () => {
+  it('the 2nd connection of the same account counts as the same member, and no joined announcement is sent again', () => {
     const { hub } = makeHub();
     const first = joinAs(hub, ADDR, 't_1', '小明');
     const watcher = join(hub, 't_w', '旁觀者');
@@ -604,7 +604,7 @@ describe('已驗證身分的在場群組', () => {
     });
   });
 
-  it('沿用成員時 hello.name 被忽略，名字由第 1 條連線決定', () => {
+  it('when an existing member is reused hello.name is ignored, the name is decided by the first connection', () => {
     const { hub } = makeHub();
     joinAs(hub, ADDR, 't_1', '小明');
     const second = joinAs(hub, ADDR, 't_2', '換個名字');
@@ -612,7 +612,7 @@ describe('已驗證身分的在場群組', () => {
     assert.equal(welcomeOf(second.socket).self.name, '小明');
   });
 
-  it('斷掉其中 1 條不公告離開，斷到最後 1 條才公告', () => {
+  it('dropping 1 of them sends no left announcement, only the last one dropping sends it', () => {
     const { hub } = makeHub();
     const watcher = join(hub, 't_w', '旁觀者');
     const first = joinAs(hub, ADDR, 't_1', '小明');
@@ -629,7 +629,7 @@ describe('已驗證身分的在場群組', () => {
     assert.equal(entries.at(-1)?.text, '小明 離開了房間');
   });
 
-  it('已驗證成員帶 1 個 verified，匿名成員根本沒有這個欄位', () => {
+  it('a verified member carries 1 verified field, an anonymous member has no such field at all', () => {
     const { hub } = makeHub();
     const verified = joinAs(hub, ADDR, 't_1', '小明');
     const anonymous = join(hub, 't_2', '小美');
@@ -642,7 +642,7 @@ describe('已驗證身分的在場群組', () => {
     assert.equal(welcomeOf(verified.socket).self.name, '小明');
   });
 
-  it('名單上不出現地址，也不出現任何帳號識別符', () => {
+  it('the presence list shows no address and no account identifier', () => {
     const { hub } = makeHub();
     joinAs(hub, ADDR, 't_1', '小明');
     const watcher = join(hub, 't_w', '旁觀者');
@@ -654,7 +654,7 @@ describe('已驗證身分的在場群組', () => {
     assert.equal(wire.includes(ADDR), false);
   });
 
-  it('2 個帳號同名還是 2 個成員，第 2 個帶後綴', () => {
+  it('2 accounts with the same name are still 2 members, the 2nd carries a suffix', () => {
     const { hub } = makeHub();
     joinAs(hub, ADDR, 't_1', '小明');
     const other = joinAs(hub, 'other@corp.example', 't_2', '小明');
@@ -663,7 +663,7 @@ describe('已驗證身分的在場群組', () => {
     assert.equal(welcomeOf(other.socket).self.name, '小明 (2)');
   });
 
-  it('同一個人未驗證的舊連線仍算另 1 個成員', () => {
+  it('an unverified older connection from the same person still counts as 1 more member', () => {
     const { hub } = makeHub();
     const anonymous = join(hub, 't_1', '小明');
     const verified = joinAs(hub, ADDR, 't_1', '小明');
@@ -672,7 +672,7 @@ describe('已驗證身分的在場群組', () => {
     assert.notEqual(welcomeOf(anonymous.socket).self.id, welcomeOf(verified.socket).self.id);
   });
 
-  it('已驗證成員走光後名字釋放，後來者拿得到原名', () => {
+  it('once every connection of a verified member is gone the name is released, a later joiner gets the original name', () => {
     const { hub } = makeHub();
     const first = joinAs(hub, ADDR, 't_1', '小明');
     hub.drop(first.client);
@@ -680,7 +680,7 @@ describe('已驗證身分的在場群組', () => {
     assert.equal(welcomeOf(join(hub, 't_2', '小明').socket).self.name, '小明');
   });
 
-  it('同一帳號的 2 條連線共用速限之外的身分，但額度仍各算各的', () => {
+  it('2 connections of the same account share the identity but not the rate limit, the budget is still counted separately', () => {
     const { hub } = makeHub();
     const first = joinAs(hub, ADDR, 't_1', '小明');
     const second = joinAs(hub, ADDR, 't_2', '小明');
@@ -695,7 +695,7 @@ describe('已驗證身分的在場群組', () => {
     assert.equal(lastChat(second.socket).text, '照樣過');
   });
 
-  it('已驗證成員的訊息記在同一個 senderId 下', () => {
+  it('messages from a verified member are recorded under the same senderId', () => {
     const { hub } = makeHub();
     const first = joinAs(hub, ADDR, 't_1', '小明');
     const second = joinAs(hub, ADDR, 't_2', '小明');
@@ -708,7 +708,7 @@ describe('已驗證身分的在場群組', () => {
   });
 });
 
-describe('重連補發', () => {
+describe('reconnect replay', () => {
   function withThreeMessages() {
     const { hub, clock } = makeHub();
     const author = join(hub, 't_1', '作者');
@@ -724,7 +724,7 @@ describe('重連補發', () => {
     return welcomeOf(socket);
   }
 
-  it('從中間斷點回來時只拿到沒收到的部分', () => {
+  it('returning from a break in the middle it receives only the part it missed', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, {
       knownEpoch: EPOCH,
@@ -738,7 +738,7 @@ describe('重連補發', () => {
     );
   });
 
-  it('已同步到最新時回傳空的增量，而不是整份歷史', () => {
+  it('when it is already up to date it returns an empty delta, not the whole history', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, { knownEpoch: EPOCH, knownSeq: lastHistorySeq(hub) });
 
@@ -746,7 +746,7 @@ describe('重連補發', () => {
     assert.deepEqual(welcome.history, []);
   });
 
-  it('epoch 不同代表另一個伺服器實例，改用全量', () => {
+  it('a different epoch is a different lineage, so it switches to the full window', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, { knownEpoch: 'ff00ff00', knownSeq: lastHistorySeq(hub) });
 
@@ -754,7 +754,7 @@ describe('重連補發', () => {
     assert.equal(welcome.history.length, 3);
   });
 
-  it('不帶游標時一律全量', () => {
+  it('without a cursor it is always the full window', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, {});
 
@@ -762,14 +762,14 @@ describe('重連補發', () => {
     assert.equal(welcome.history.length, 3);
   });
 
-  it('只帶一半游標時視為無效，改用全量', () => {
+  it('a half cursor counts as invalid, so it switches to the full window', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, { knownSeq: lastHistorySeq(hub) });
 
     assert.equal(welcome.historyMode, 'full');
   });
 
-  it('補發的訊息保留原本的發送者與順序', () => {
+  it('replayed messages keep their original sender and order', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, {});
 
@@ -783,7 +783,7 @@ describe('重連補發', () => {
     );
   });
 
-  it('補發內容與當下的完整歷史一致', () => {
+  it('the replayed content matches the complete history at that moment', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, {});
 
@@ -791,8 +791,8 @@ describe('重連補發', () => {
   });
 });
 
-describe('心跳與回收', () => {
-  it('第一輪標記，第二輪仍無 pong 就收掉連線', () => {
+describe('heartbeat and sweep', () => {
+  it('the first round marks it, the 2nd round with still no pong terminates the connection', () => {
     const { hub } = makeHub();
     const { socket } = join(hub);
 
@@ -804,7 +804,7 @@ describe('心跳與回收', () => {
     assert.equal(socket.terminated, true);
   });
 
-  it('回應了 pong 就不會被回收', () => {
+  it('answering with pong keeps a connection from being swept', () => {
     const { hub } = makeHub();
     const { client, socket } = join(hub);
 
@@ -818,7 +818,7 @@ describe('心跳與回收', () => {
     assert.equal(socket.pingCount, 5);
   });
 
-  it('沒進房間的連線一樣要心跳', () => {
+  it('a connection that never joined the room still needs the heartbeat', () => {
     const { hub } = makeHub();
     const socket = new FakeSocket();
     hub.add(socket);
@@ -829,7 +829,7 @@ describe('心跳與回收', () => {
     assert.equal(socket.terminated, true);
   });
 
-  it('回收一條殭屍連線不影響其他人在線', () => {
+  it('sweeping 1 zombie connection does not affect anyone else staying online', () => {
     const { hub } = makeHub();
     const healthy = join(hub, 't_1', '小明');
     const zombie = new FakeSocket();
@@ -845,8 +845,8 @@ describe('心跳與回收', () => {
   });
 });
 
-describe('hello 容忍時間', () => {
-  it('在期限內送 hello 就正常進入', () => {
+describe('hello tolerance', () => {
+  it('sending hello within the deadline joins normally', () => {
     const { hub, clock } = makeHub();
     const socket = new FakeSocket();
     const client = hub.add(socket);
@@ -857,7 +857,7 @@ describe('hello 容忍時間', () => {
     assert.equal(welcomeOf(socket).self.name, '小明');
   });
 
-  it('超過期限仍未表明身分就關掉，關閉碼是政策違規', () => {
+  it('still unidentified past the deadline it is closed, with the policy violation close code', () => {
     const { hub, clock } = makeHub();
     const socket = new FakeSocket();
     hub.add(socket);
@@ -869,7 +869,7 @@ describe('hello 容忍時間', () => {
     });
   });
 
-  it('表明身分後計時器撤銷，久留不會被踢', () => {
+  it('once the identity is declared the timer is cancelled, staying a long time does not get the connection kicked', () => {
     const { hub, clock } = makeHub();
     const { socket } = join(hub);
     clock.advance(HELLO_TIMEOUT_MS * 10);
@@ -879,8 +879,8 @@ describe('hello 容忍時間', () => {
   });
 });
 
-describe('伺服器結業', () => {
-  it('關閉前先讓客戶端知道原因', () => {
+describe('server shutdown', () => {
+  it('the client is told the reason before the close', () => {
     const { hub } = makeHub();
     const { socket } = join(hub);
 
@@ -891,7 +891,7 @@ describe('伺服器結業', () => {
     assert.equal(hub.onlineCount(), 0);
   });
 
-  it('重複關閉不會拋例外', () => {
+  it('shutting down twice does not throw an exception', () => {
     const { hub } = makeHub();
     join(hub);
     hub.shutdown();

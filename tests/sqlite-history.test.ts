@@ -34,8 +34,8 @@ after(() => {
   }
 });
 
-describe('SQLite 歷史存放', () => {
-  it('空的存放回全量空陣列', () => {
+describe('SQLite history store', () => {
+  it('an empty store returns a full window with an empty array', () => {
     const history = openSqliteHistory(openDatabase(dbPath()));
     const window = history.recover(0);
     assert.equal(window.mode, 'full');
@@ -43,7 +43,7 @@ describe('SQLite 歷史存放', () => {
     assert.equal(history.size(), 0);
   });
 
-  it('同一個檔案重開後沿用 epoch，序號也接續', () => {
+  it('reopening the same file keeps the epoch, and the sequence number carries on from there', () => {
     const path = dbPath();
     const first = openSqliteHistory(openDatabase(path));
     first.append(entry(first, '第一則'));
@@ -60,7 +60,7 @@ describe('SQLite 歷史存放', () => {
     );
   });
 
-  it('換過資料庫時 epoch 不同，對不上的血緣不會被當成同一份歷史', () => {
+  it('a different database has a different epoch, and lineage that does not match is not taken for the same history', () => {
     const kept = openSqliteHistory(openDatabase(dbPath()));
     kept.append(entry(kept, '舊資料庫的一則'));
 
@@ -69,7 +69,7 @@ describe('SQLite 歷史存放', () => {
     assert.equal(fresh.size(), 0);
   });
 
-  it('游標仍在保留範圍內時只回增量', () => {
+  it('while the cursor is still inside the retained range only the delta comes back', () => {
     const history = openSqliteHistory(openDatabase(dbPath()));
     const first = entry(history, '第一則');
     history.append(first);
@@ -84,7 +84,7 @@ describe('SQLite 歷史存放', () => {
     );
   });
 
-  it('游標早於保留範圍時無法判斷缺口，改回全量', () => {
+  it('when the cursor is older than the retained range the gap cannot be told, so the answer falls back to the full window', () => {
     const history = openSqliteHistory(openDatabase(dbPath()), 3);
     const ids: string[] = [];
     for (const text of ['一', '二', '三', '四', '五']) {
@@ -102,7 +102,7 @@ describe('SQLite 歷史存放', () => {
     );
   });
 
-  it('取了號卻沒寫入時留下洞，判斷缺口仍然正確', () => {
+  it('taking a number without writing leaves a hole, and gap detection is still correct', () => {
     const history = openSqliteHistory(openDatabase(dbPath()));
     const first = entry(history, '第一則');
     history.append(first);
@@ -123,7 +123,7 @@ describe('SQLite 歷史存放', () => {
     );
   });
 
-  it('沒有 clientMsgId 的訊息不會多出一個 undefined 欄位', () => {
+  it('a message without clientMsgId does not gain an extra undefined field', () => {
     const history = openSqliteHistory(openDatabase(dbPath()));
     history.append(entry(history, '沒有回執編號'));
     const [stored] = history.recent();
@@ -132,14 +132,14 @@ describe('SQLite 歷史存放', () => {
     assert.equal(stored?.clientMsgId, undefined);
   });
 
-  it('帶 clientMsgId 的訊息原樣還原', () => {
+  it('a message with clientMsgId is restored exactly as it was stored', () => {
     const history = openSqliteHistory(openDatabase(dbPath()));
     history.append(entry(history, '要認領的', 'c-42'));
     const [stored] = history.recent();
     assert.equal(stored?.clientMsgId, 'c-42');
   });
 
-  it('同一個 id 重複寫入只留一份', () => {
+  it('writing the same id twice keeps only 1 copy', () => {
     const history = openSqliteHistory(openDatabase(dbPath()));
     const item = entry(history, '只出現一次');
     history.append(item);
@@ -148,7 +148,7 @@ describe('SQLite 歷史存放', () => {
     assert.equal(history.recent()[0]?.text, '只出現一次');
   });
 
-  it('id 由 epoch 與序號組成，重開後仍然可拆回同樣的兩段', () => {
+  it('the id is made of epoch and sequence number, and after reopening it still splits back into the same 2 parts', () => {
     const path = dbPath();
     const history = openSqliteHistory(openDatabase(path));
     const item = entry(history, '可還原的');

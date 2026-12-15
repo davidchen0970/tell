@@ -24,8 +24,8 @@ function harness(start = 1_700_000_000_000) {
   };
 }
 
-describe('登入憑證', () => {
-  it('發出去的憑證認得回來，並帶回對應的帳號', () => {
+describe('sign-in credentials', () => {
+  it('an issued credential is recognised on the way back and resolves to its account', () => {
     const h = harness();
     const token = h.sessions.issue(ADDR);
 
@@ -33,7 +33,7 @@ describe('登入憑證', () => {
     assert.equal(h.sessions.resolve(token)?.address, ADDR);
   });
 
-  it('憑證是 32 個位元組的隨機值，不是可猜的序號', () => {
+  it('a credential is 32 bytes of random value, not a guessable sequence number', () => {
     const db = openDatabase(':memory:');
     const sessions = openSessions(db);
     const first = sessions.issue(ADDR);
@@ -43,7 +43,7 @@ describe('登入憑證', () => {
     assert.notEqual(first, second);
   });
 
-  it('資料庫裡找不到明文憑證', () => {
+  it('the plaintext credential is nowhere to be found in the database', () => {
     const h = harness();
     const token = h.sessions.issue(ADDR);
     const rows = h.db.prepare('select token_hash, address from session').all();
@@ -51,17 +51,17 @@ describe('登入憑證', () => {
 
     assert.equal(dumped.includes(token), false);
     assert.equal(Buffer.from((rows[0] as { token_hash: Uint8Array }).token_hash).length, 32);
-    assert.equal(dumped.includes(ADDR), true, '地址本身是要留下來分組的');
+    assert.equal(dumped.includes(ADDR), true, 'the address itself is kept, it is what groups credentials');
   });
 
-  it('不明憑證換不到任何東西', () => {
+  it('an unknown credential exchanges for nothing', () => {
     const h = harness();
     h.sessions.issue(ADDR);
 
     assert.equal(h.sessions.resolve('who-is-this-unknown-token'), null);
   });
 
-  it('到期後認不出來，那筆資料也一併清掉', () => {
+  it('once expired it is no longer recognised, and its row is cleared out too', () => {
     const h = harness();
     const token = h.sessions.issue(ADDR);
 
@@ -71,7 +71,7 @@ describe('登入憑證', () => {
     assert.equal((h.db.prepare('select count(*) as total from session').get() as { total: number }).total, 0);
   });
 
-  it('到期前 1 毫秒仍然有效', () => {
+  it('1 millisecond before expiry it is still valid', () => {
     const h = harness();
     const token = h.sessions.issue(ADDR);
 
@@ -80,7 +80,7 @@ describe('登入憑證', () => {
     assert.equal(h.sessions.resolve(token)?.address, ADDR);
   });
 
-  it('簽出只失效手上這 1 份', () => {
+  it('signing out invalidates only the 1 credential in hand', () => {
     const h = harness();
     const laptop = h.sessions.issue(ADDR);
     const phone = h.sessions.issue(ADDR);
@@ -91,7 +91,7 @@ describe('登入憑證', () => {
     assert.equal(h.sessions.resolve(phone)?.address, ADDR);
   });
 
-  it('簽出不認識的憑證不會弄壞任何事', () => {
+  it('signing out an unrecognised credential breaks nothing', () => {
     const h = harness();
     const token = h.sessions.issue(ADDR);
 
@@ -100,7 +100,7 @@ describe('登入憑證', () => {
     assert.equal(h.sessions.resolve(token)?.address, ADDR);
   });
 
-  it('同一帳號的第 11 份擠掉最舊的那份', () => {
+  it('the 11th credential for one account evicts the oldest one', () => {
     const h = harness();
     const tokens: string[] = [];
     for (let index = 0; index < SESSION_MAX_PER_ADDRESS; index += 1) {
@@ -117,7 +117,7 @@ describe('登入憑證', () => {
     assert.equal(h.sessions.resolve(newest)?.address, ADDR);
   });
 
-  it('淘汰只看同一個帳號，別人幾份都不受影響', () => {
+  it('eviction looks only at the same account, and however many credentials another account holds, none are touched', () => {
     const h = harness();
     const mine: string[] = [];
     for (let index = 0; index < SESSION_MAX_PER_ADDRESS; index += 1) {
@@ -132,7 +132,7 @@ describe('登入憑證', () => {
     assert.equal(h.sessions.resolve(mine[0] ?? '')?.address, ADDR);
   });
 
-  it('下次發言順手清掉已過期的，不留垃圾', () => {
+  it('the next write clears out the expired rows in passing, leaving no garbage', () => {
     const h = harness();
     const stale = h.sessions.issue(ADDR);
     h.advance(SESSION_TTL_MS + 1);
@@ -148,7 +148,7 @@ describe('登入憑證', () => {
     assert.equal(h.sessions.resolve(stale), null);
   });
 
-  it('沒發過憑證的帳號計數是 0', () => {
+  it('an account that was never issued a credential counts 0', () => {
     const h = harness();
 
     assert.equal(h.sessions.count('ghost@corp.example'), 0);

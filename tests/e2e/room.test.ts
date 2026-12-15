@@ -75,11 +75,11 @@ class RoomClient {
     });
     this.socket.on('unexpected-response', (_req: ClientRequest, response: IncomingMessage) => {
       this.rejectedStatus = response.statusCode ?? 0;
-      this.failOpen?.(new Error(`握手被拒絕：HTTP ${String(this.rejectedStatus)}`));
+      this.failOpen?.(new Error(`handshake refused: HTTP ${String(this.rejectedStatus)}`));
     });
     this.socket.on('close', (code: number) => {
       this.closeCode = code;
-      this.failOpen?.(new Error(`連線在就緒前結束（code ${String(code)}）`));
+      this.failOpen?.(new Error(`connection ended before it was ready (code ${String(code)})`));
     });
     this.socket.on('message', (data: Buffer) => {
       const frame = parseServerMessage(data.toString());
@@ -102,7 +102,7 @@ class RoomClient {
     this.socket.send(JSON.stringify({ type: 'hello', tempId, name, ...extra }));
     const frame = await this.waitFor((candidate) => candidate.type === 'welcome');
     if (frame === null || frame.type !== 'welcome') {
-      assert.fail(`沒有收到 welcome（tempId=${tempId}）`);
+      assert.fail(`no welcome arrived (tempId=${tempId})`);
     }
     return frame;
   }
@@ -216,7 +216,7 @@ async function waitHealthy(server: ManagedServer, port: number): Promise<void> {
       return;
     }
     if (Date.now() > deadline) {
-      throw new Error(`伺服端未在 ${String(READY_TIMEOUT_MS)} ms 內就緒：\n${server.logs.join('')}`);
+      throw new Error(`the server was not ready within ${String(READY_TIMEOUT_MS)} ms:\n${server.logs.join('')}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
@@ -234,7 +234,7 @@ async function isProxyAlive(): Promise<boolean> {
 const tag = (label: string): string =>
   `${label}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
-describe('端到端：兩個真實連線收得到彼此', () => {
+describe('end-to-end: 2 real connections receive one another', () => {
   let server: ManagedServer | null = null;
   let wsUrl = '';
 
@@ -249,7 +249,7 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     server?.child.kill('SIGKILL');
   });
 
-  it('雙向收發，且兩邊看到同一個訊息 id', async () => {
+  it('sending works in both directions, and both sides see the same message id', async () => {
     const a = new RoomClient(wsUrl);
     const b = new RoomClient(wsUrl);
     await a.hello('t_a', '甲');
@@ -276,7 +276,7 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     b.close();
   });
 
-  it('加入與離開都只公告給其他人', async () => {
+  it('the joined and left announcements go only to the other members', async () => {
     const first = new RoomClient(wsUrl);
     await first.hello('t_first', '先來者');
 
@@ -300,7 +300,7 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     first.close();
   });
 
-  it('重連後只補發沒收到的部分', async () => {
+  it('after reconnecting only the part that was not received is replayed', async () => {
     const anchor = new RoomClient(wsUrl);
     const anchorWelcome = await anchor.hello('t_anchor', '常駐者');
 
@@ -331,14 +331,14 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     back.close();
   });
 
-  it('白名單外的來源會被 403 拒絕，而不是靜默斷線', async () => {
+  it('an origin outside the allowlist is refused with 403, rather than dropped in silence', async () => {
     const evil = new RoomClient(wsUrl, 'http://evil.example');
 
     assert.equal(await evil.waitForRejection(), 403);
     evil.terminate();
   });
 
-  it('binary 影格以 1003 關閉', async () => {
+  it('a binary frame is closed with 1003', async () => {
     const client = new RoomClient(wsUrl);
     await client.hello('t_bin', '二進位');
     client.sendBinary('這不是 JSON');
@@ -346,7 +346,7 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     assert.equal(await client.waitForClose(), 1003);
   });
 
-  it('超過傳輸框架上限時由傳輸層直接關線', async () => {
+  it('past the transport frame ceiling the transport layer closes the line directly', async () => {
     const client = new RoomClient(wsUrl);
     await client.hello('t_big', '超大者');
     client.sendRaw(JSON.stringify({ type: 'chat', clientMsgId: 'big', text: 'a'.repeat(40_000) }));
@@ -354,7 +354,7 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     assert.equal(await client.waitForClose(), 1009);
   });
 
-  it('洗版會撞到速限，且拒收時帶回 clientMsgId', async () => {
+  it('flooding hits the rate limit, and the rejection brings clientMsgId back', async () => {
     const client = new RoomClient(wsUrl);
     await client.hello('t_spam', '洗版者');
     for (let index = 0; index < 40; index += 1) {
@@ -367,7 +367,7 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     client.close();
   });
 
-  it('一個人被限流不會影響其他人發送', async () => {
+  it('one person being rate limited does not stop anyone else from sending', async () => {
     const noisy = new RoomClient(wsUrl);
     const quiet = new RoomClient(wsUrl);
     await noisy.hello('t_noisy', '吵的人');
@@ -386,13 +386,13 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     quiet.close();
   });
 
-  it('經 Vite 代理的路徑與直連行為一致', async (t) => {
+  it('the path through the Vite proxy behaves the same as connecting directly', async (t) => {
     const alive = await isProxyAlive();
     if (!alive && REQUIRE_PROXY) {
-      throw new Error('要求驗證代理路徑，但 5173 沒有回應：開發伺服器沒起來');
+      throw new Error('the proxy path is required, but 5173 did not answer: the dev server is not up');
     }
     if (!alive) {
-      t.skip('開發伺服器未在場，代理路徑這輪沒有被驗證');
+      t.skip('the dev server is absent, so the proxy path was not exercised this round');
       return;
     }
     const proxied = new RoomClient(PROXY_URL);
@@ -409,8 +409,8 @@ describe('端到端：兩個真實連線收得到彼此', () => {
   });
 });
 
-describe('端到端：優雅關閉', () => {
-  it('關閉前先告知客戶端原因，再以 1001 收線', async () => {
+describe('end-to-end: graceful close', () => {
+  it('the client is told the reason before closing, and the line then comes down with 1001', async () => {
     const port = await freePort();
     const server = startServer(port);
     try {
@@ -433,8 +433,8 @@ describe('端到端：優雅關閉', () => {
   });
 });
 
-describe('端到端：接上資料庫後重啟', () => {
-  it('沿用同一個 epoch、序號接著數，重連只補缺口', async () => {
+describe('end-to-end: restarting with a database attached', () => {
+  it('the same epoch is reused and the sequence number keeps counting, and reconnecting replays only the gap', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tell-e2e-'));
     const dbPath = join(dir, 'tell.db');
     let server: ManagedServer | null = null;
@@ -451,7 +451,7 @@ describe('端到端：接上資料庫後重啟', () => {
       const echoed = await before.waitFor((frame) => frame.type === 'chat');
       assert.notStrictEqual(echoed, null);
       if (echoed === null || echoed.type !== 'chat') {
-        assert.fail('沒有收到廣播');
+        assert.fail('no broadcast arrived');
       }
       const lastSeq = seqOf(echoed.entry.id);
       before.close();
@@ -467,13 +467,13 @@ describe('端到端：接上資料庫後重啟', () => {
         knownEpoch: firstWelcome.epoch,
         knownSeq: lastSeq - 1,
       });
-      assert.equal(replay.epoch, firstWelcome.epoch, '重啟後應該沿用同一份血緣');
-      assert.equal(replay.historyMode, 'delta', '游標仍在保留範圍內時應該只補缺口');
+      assert.equal(replay.epoch, firstWelcome.epoch, 'a restart keeps the same lineage');
+      assert.equal(replay.historyMode, 'delta', 'a cursor inside the retained range replays only the gap');
       assert.deepEqual(
         replay.history.map((entry) => entry.text),
         [text],
       );
-      assert.equal(replay.history[0]?.id, echoed.entry.id, '同一則訊息在重啟後應該是同一個 id');
+      assert.equal(replay.history[0]?.id, echoed.entry.id, 'the same message keeps the same id across a restart');
 
       const nextText = tag('重啟後');
       after.sendText('k2', nextText);
@@ -482,7 +482,7 @@ describe('端到端：接上資料庫後重啟', () => {
       );
       assert.notStrictEqual(next, null);
       if (next !== null && next.type === 'chat') {
-        assert.ok(seqOf(next.entry.id) > lastSeq, '序號要繼續往上數，不能歸零');
+        assert.ok(seqOf(next.entry.id) > lastSeq, 'sequence numbers keep counting up and never reset to zero');
       }
       after.close();
     } finally {
@@ -492,7 +492,7 @@ describe('端到端：接上資料庫後重啟', () => {
   });
 });
 
-describe('端到端：驗證端點', () => {
+describe('end-to-end: the verification endpoints', () => {
   let server: ManagedServer | null = null;
   let base = '';
 
@@ -535,13 +535,13 @@ describe('端到端：驗證端點', () => {
         return found;
       }
       if (Date.now() > deadline) {
-        throw new Error(`日誌裡等不到 ${wanted} 的驗證碼：\n${text}`);
+        throw new Error(`no verification code for ${wanted} in the log:\n${text}`);
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
 
-  it('申請回 202，驗證碼寫進日誌，確認後回 verified:true', async () => {
+  it('requesting answers 202, the verification code is written to the log, and confirming answers verified:true', async () => {
     const first = await post('/verify/request', { address: 'Reader.E2E@Corp.Example' });
     assert.equal(first.status, 202);
     assert.equal(first.body, '');
@@ -556,14 +556,14 @@ describe('端到端：驗證端點', () => {
     assert.deepEqual(JSON.parse(again.body), { verified: false, reason: 'invalid_code' });
   });
 
-  it('未知地址與錯誤驗證碼得到完全相同的回應', async () => {
+  it('an unknown address and a wrong verification code get exactly the same response', async () => {
     const shape = await post('/verify/confirm', { address: 'known.shape@corp.example', code: '123456' });
     const ghost = await post('/verify/confirm', { address: 'nobody@corp.example', code: '654321' });
     assert.deepEqual(ghost, shape);
     assert.equal(shape.status, 403);
   });
 
-  it('壞格式回 400，白名單外的來源回 403，GET 也回 403', async () => {
+  it('a malformed request answers 400, an origin outside the allowlist answers 403, and GET answers 403 as well', async () => {
     const badJson = await post('/verify/request', 'not json');
     assert.equal(badJson.status, 400);
 
@@ -577,7 +577,7 @@ describe('端到端：驗證端點', () => {
     assert.equal(viaGet.status, 403);
   });
 
-  it('60 秒內對同一個地址重複申請回 429', async () => {
+  it('requesting the same address twice within 60 seconds answers 429', async () => {
     const payload = { address: 'twice@corp.example' };
     assert.equal((await post('/verify/request', payload)).status, 202);
     const second = await post('/verify/request', payload);
@@ -585,7 +585,7 @@ describe('端到端：驗證端點', () => {
     assert.deepEqual(JSON.parse(second.body).reason, 'rate_limited');
   });
 
-  it('驗證過的身分不會讓地址出現在任何下行幀裡', async () => {
+  it('a verified identity never lets the address appear in any downstream frame', async () => {
     const wsUrl = `ws://${base.slice('http://'.length)}${WS_PATH}`;
     const watcher = new RoomClient(wsUrl);
     await watcher.hello('t_watch', '觀察者');
@@ -605,7 +605,7 @@ describe('端到端：驗證端點', () => {
     assert.notStrictEqual(echoed, null);
 
     const wire = JSON.stringify([...watcher.frames]);
-    assert.equal(wire.includes('@'), false, '下行內容不該出現任何地址');
+    assert.equal(wire.includes('@'), false, 'nothing downstream may contain an address');
     assert.equal(wire.includes('in.room'), false);
 
     verifier.close();
@@ -613,7 +613,7 @@ describe('端到端：驗證端點', () => {
   });
 });
 
-describe('端到端：帶著憑證進房間', () => {
+describe('end-to-end: entering the room with a credential', () => {
   let server: ManagedServer | null = null;
   let base = '';
   let wsUrl = '';
@@ -670,7 +670,7 @@ describe('端到端：帶著憑證進房間', () => {
         return found;
       }
       if (Date.now() > deadline) {
-        throw new Error(`日誌裡等不到 ${address} 的驗證碼：\\n${text}`);
+        throw new Error(`no verification code for ${address} in the log:\\n${text}`);
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
@@ -681,7 +681,7 @@ describe('端到端：帶著憑證進房間', () => {
     return (await response.json()) as { members: number; connections: number };
   }
 
-  it('伺服端承認的 cookie 屬性寫死在回應裡', async () => {
+  it('the cookie attributes the server accepts are hardcoded in the response', async () => {
     const confirmed = await post('/verify/request', { address: 'attrs@corp.example' });
     assert.equal(confirmed.status, 202);
     const code = await codeFromLog(server ?? undefined, 'attrs@corp.example');
@@ -692,10 +692,10 @@ describe('端到端：帶著憑證進房間', () => {
     for (const attribute of ['httponly', 'samesite=strict', 'path=/', 'max-age=2592000']) {
       assert.equal(cookie.includes(attribute), true, `少了 ${attribute}：${cookie}`);
     }
-    assert.equal(cookie.includes('secure'), false, '本地是 http，上了 Secure 瀏覽器會直接丟掉');
+    assert.equal(cookie.includes('secure'), false, 'local is http, and Secure would make the browser drop the cookie');
   });
 
-  it('同一帳號的 2 條連線在房間裡只有 1 個人', async () => {
+  it('2 connections of the same account are only 1 person in the room', async () => {
     const address = 'twotabs@corp.example';
     const cookie = await cookieFor(address);
     const watcher = new RoomClient(wsUrl);
@@ -714,7 +714,7 @@ describe('端到端：帶著憑證進房間', () => {
     assert.equal(watcher.frames.filter((frame) => frame.type === 'system').length, 1);
 
     const status = await health();
-    assert.equal(status.connections, status.members + 1, '3 條連線只值 2 個人');
+    assert.equal(status.connections, status.members + 1, '3 connections are worth 2 people');
 
     phone.close();
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -730,7 +730,7 @@ describe('端到端：帶著憑證進房間', () => {
     watcher.close();
   });
 
-  it('簽出之後，同一份憑證連不上已驗證身分', async () => {
+  it('after signing out, the same credential no longer reaches a verified identity', async () => {
     const address = 'signout@corp.example';
     const cookie = await cookieFor(address);
 
@@ -753,7 +753,7 @@ describe('端到端：帶著憑證進房間', () => {
     anonymous.close();
   });
 
-  it('壞掉的憑證退化匿名連線，不擋也不報錯', async () => {
+  it('a broken credential degrades to an anonymous connection, blocking nothing and reporting no error', async () => {
     const junk = new RoomClient(wsUrl, undefined, { cookie: 'tell.session=not-a-real-token-at-all' });
     const welcome = await junk.hello('t_junk', `壞憑證${tag('v')}`);
     const mine = welcome.members.find((member) => member.id === welcome.self.id);
@@ -764,7 +764,7 @@ describe('端到端：帶著憑證進房間', () => {
     junk.close();
   });
 
-  it('憑證端點也吃來源白名單，跨站帶不進來', async () => {
+  it('the credential endpoints enforce the origin allowlist too, so a cross-site request gets nothing in', async () => {
     const crossSite = await fetch(`${base}/verify/session`, {
       headers: { origin: 'http://evil.example' },
       signal: AbortSignal.timeout(5000),
