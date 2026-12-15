@@ -11,6 +11,7 @@ import { reasonLabel } from '../lib/rooms-api';
 import { roomActions, roomLabel, roomUrl } from '../lib/home';
 import type { CreateFacts, HomeView, JoinFacts, NameFacts, PasswordFacts, RoomCard, RoomsFacts } from '../lib/home';
 import { roomsApi } from '../lib/rooms-api';
+import { PageShell } from './PageShell';
 import { SignIn } from './SignIn';
 
 const VISIBILITY_TEXT: Record<string, string> = {
@@ -397,13 +398,13 @@ export function RoomsPanel({ rooms, onChanged, onError, onCreateChange, onVisibi
 
 export function HomeScreen({ view, actions }: { view: HomeView; actions: HomeActions }) {
   if (view.kind === 'loading') {
-    return <p className="p-8 text-sm text-zinc-500">讀取中…</p>;
+    return <p className="h-full bg-zinc-950 p-8 text-sm text-zinc-500">讀取中…</p>;
   }
 
   const { frame, body } = view;
 
   return (
-    <main className="mx-auto w-full max-w-2xl space-y-6 p-6 text-zinc-100">
+    <PageShell>
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">tell</h1>
         <p className="mt-1 text-sm text-zinc-400">
@@ -453,6 +454,6 @@ export function HomeScreen({ view, actions }: { view: HomeView; actions: HomeAct
           onJoinChange={actions.onJoinChange}
         />
       )}
-    </main>
+    </PageShell>
   );
 }

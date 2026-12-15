@@ -6,7 +6,8 @@ import { homeUrl } from '../lib/home';
 import type { StoredIdentity } from '../lib/identity';
 import { ConnectionBanner } from './ConnectionBanner';
 import { MessageBubble } from './MessageBubble';
-import { PresenceList } from './PresenceList';
+import { PageShell } from './PageShell';
+import { PresenceList, PresenceStrip } from './PresenceList';
 import { AccountPanel } from './AccountPanel';
 
 const PIN_THRESHOLD_PX = 80;
@@ -72,7 +73,7 @@ export function Chat({
     snapshot.queuedCount > 0 ? `${String(snapshot.queuedCount)} 則尚未送出` : null;
 
   return (
-    <main className="flex h-full flex-col bg-zinc-950 text-zinc-100">
+    <PageShell layout="fill">
       <header className="flex items-center gap-3 border-b border-zinc-800 bg-zinc-900 px-4 py-3">
         <h1 className="text-lg font-semibold tracking-tight">tell</h1>
         <span className="text-sm text-zinc-400">
@@ -102,8 +103,10 @@ export function Chat({
 
       <ConnectionBanner phase={snapshot.phase} lastError={snapshot.lastError} />
 
+      <PresenceStrip members={snapshot.members} myId={myId} />
+
       <div className="flex min-h-0 flex-1">
-        <ul ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        <ul ref={listRef} className="mx-auto min-h-0 w-full max-w-3xl flex-1 space-y-3 overflow-y-auto p-4">
           {snapshot.rows.length === 0 && (
             <li className="pt-10 text-center text-sm text-zinc-600">
               還沒有別人說話。要找人聊，可以回到首頁建立房間、邀請別人，或進別的公開房間。
@@ -123,7 +126,7 @@ export function Chat({
         }}
         className="border-t border-zinc-800 bg-zinc-900 p-3"
       >
-        <div className="flex items-end gap-2">
+        <div className="mx-auto flex w-full max-w-3xl items-end gap-2">
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -145,7 +148,7 @@ export function Chat({
             送出
           </button>
         </div>
-        <p className="mt-1 flex h-4 items-center justify-between px-1 text-xs">
+        <p className="mx-auto mt-1 flex h-4 w-full max-w-3xl items-center justify-between px-1 text-xs">
           <span className={tooLong ? 'text-rose-400' : 'text-zinc-500'}>
             {tooLong ? `已超過 ${String(TEXT_MAX_LENGTH)} 字元上限，請修剪後再送出` : (pendingHint ?? '')}
           </span>
@@ -154,6 +157,6 @@ export function Chat({
           </span>
         </p>
       </form>
-    </main>
+    </PageShell>
   );
 }

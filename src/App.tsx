@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Chat } from './components/Chat';
 import { Home } from './components/Home';
+import { PageShell } from './components/PageShell';
 import { saveNickname } from './lib/account-api';
 import { useSession } from './hooks/useSession';
 import { handleFromSearch, isAdmitted, pendingRoomPlan, roomUrl } from './lib/home';
@@ -55,7 +56,11 @@ export default function App() {
   }, [session.loading, admitted, room, enterRoom]);
 
   if (session.loading) {
-    return <main className="flex h-full items-center justify-center bg-zinc-950 text-sm text-zinc-500">讀取中…</main>;
+    return (
+      <PageShell layout="fill">
+        <p className="flex flex-1 items-center justify-center text-sm text-zinc-500">讀取中…</p>
+      </PageShell>
+    );
   }
 
   if (room !== null && admitted) {

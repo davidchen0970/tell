@@ -203,4 +203,11 @@ describe('what each stage of the first page puts on screen', () => {
     assert.match(html, /讀取中/);
     assert.equal(html.includes('<main'), false, 'the page around a waiting line would be a page asserting a session it does not have');
   });
+
+  it('paints the whole page, not just the cards on it', () => {
+    const html = page(viewFor({ passwordSet: false }));
+
+    assert.match(html, /<main class="[^"]*bg-zinc-950/, 'near white text over the browser default white is unreadable');
+    assert.match(html, /<main class="[^"]*h-full/, 'the paint has to reach the bottom of the viewport, not stop at the last card');
+  });
 });
