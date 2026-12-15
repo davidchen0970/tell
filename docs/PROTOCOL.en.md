@@ -52,7 +52,7 @@ occupies a port and says nothing.
 
 | type | Fields | Description |
 | :--- | :--- | :--- |
-| `welcome` | `epoch`, `self`, `members`, `historyMode`, `history`, `serverTime` | The reply to `hello`, and also the snapshot after a reconnect |
+| `welcome` | `epoch`, `roomName?`, `self`, `members`, `historyMode`, `history`, `serverTime` | The reply to `hello`, and also the snapshot after a reconnect; `roomName` is the room's display name for the interface title and takes part in no decision |
 | `chat` | `entry` | Everyone in the room gets one copy, the sender included |
 | `system` | `entry` | `kind` is `joined`, `left` or `notice` |
 | `members` | `members` | The full presence list; the whole list is resent whenever it changes |

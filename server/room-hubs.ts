@@ -21,6 +21,7 @@ export interface RoomHubs {
 
 export interface RoomHubOptions {
   histories: { forRoom(room: string): History };
+  nameOf?: (handle: string) => string | null;
   now?: () => number;
   schedule?: (callback: () => void, ms: number) => () => void;
 }
@@ -34,8 +35,10 @@ export function openRoomHubs(options: RoomHubOptions): RoomHubs {
       return existing;
     }
     const history = options.histories.forRoom(handle);
+    const resolvedName = options.nameOf?.(handle) ?? null;
     const created = createHub({
       epoch: history.epoch,
+      ...(resolvedName === null ? {} : { roomName: resolvedName }),
       history,
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.schedule === undefined ? {} : { schedule: options.schedule }),

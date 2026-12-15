@@ -441,6 +441,24 @@ describe('a room that refuses you', () => {
   });
 });
 
+describe('the room a welcome names', () => {
+  it('keeps the room name the server sent, which is what the header shows', () => {
+    const h = harness();
+    h.dispatch({ kind: 'start' });
+    h.dispatch({ kind: 'socket_open' });
+    h.frame(welcome({ roomName: '產品討論' }));
+
+    assert.equal(h.snapshot().roomName, '產品討論');
+  });
+
+  it('is null for a server that does not send one, so an old server still renders', () => {
+    const h = harness();
+    connect(h);
+
+    assert.equal(h.snapshot().roomName, null);
+  });
+});
+
 describe('list content and ordering', () => {
   it('a full window replaces the existing content outright, but keeps the bubbles still on their way', () => {
     const h = harness();

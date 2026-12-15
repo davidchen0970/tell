@@ -75,6 +75,7 @@ export interface Hub {
 
 export interface HubOptions {
   epoch: Epoch;
+  roomName?: string;
   history?: History;
   now?: () => number;
   schedule?: (callback: () => void, ms: number) => () => void;
@@ -216,6 +217,7 @@ export function createHub(options: HubOptions): Hub {
     send(client, {
       type: 'welcome',
       epoch,
+      ...(options.roomName === undefined ? {} : { roomName: options.roomName }),
       self: { id: member.id, tempId: message.tempId, name: member.name },
       members: members(),
       historyMode: window.mode,

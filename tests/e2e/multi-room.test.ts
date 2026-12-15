@@ -96,6 +96,7 @@ describe('end-to-end: the room is chosen when the connection is made', () => {
     const welcome = await client.hello('t_legacy', '舊行為');
 
     assert.equal(welcome.self.name, '舊行為');
+    assert.equal(welcome.roomName, '公共大廳', 'the header has to say which room this is, not the handle');
     client.terminate();
   });
 

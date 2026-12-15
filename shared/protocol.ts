@@ -166,6 +166,7 @@ export type ClientMessage = HelloMessage | ChatSend | PingMessage;
 export interface WelcomeMessage {
   type: 'welcome';
   epoch: Epoch;
+  roomName?: string;
   self: SelfIdentity;
   members: Member[];
   historyMode: HistoryMode;

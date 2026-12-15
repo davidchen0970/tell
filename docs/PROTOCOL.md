@@ -44,7 +44,7 @@
 
 | type | 欄位 | 說明 |
 | :--- | :--- | :--- |
-| `welcome` | `epoch`、`self`、`members`、`historyMode`、`history`、`serverTime` | 對 `hello` 的回復，也是重連後的快照 |
+| `welcome` | `epoch`、`roomName?`、`self`、`members`、`historyMode`、`history`、`serverTime` | 對 `hello` 的回復，也是重連後的快照；`roomName` 是房間名稱，供介面標題顯示，不參與任何判斷 |
 | `chat` | `entry` | 房內所有人各得一份，包含發送者自己 |
 | `system` | `entry` | `kind` 為 `joined`、`left` 或 `notice` |
 | `members` | `members` | 在線名單全量，變動時整份重送 |

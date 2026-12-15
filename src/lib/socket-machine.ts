@@ -54,6 +54,7 @@ export type TimelineRow = ChatRow | SystemRow;
 
 export interface MachineSnapshot {
   phase: MachinePhase;
+  roomName: string | null;
   self: SelfIdentity | null;
   members: Member[];
   rows: TimelineRow[];
@@ -141,6 +142,7 @@ export function retryDelayMs(attempt: number, random: () => number): number {
 
 export const emptySnapshot: MachineSnapshot = {
   phase: 'idle',
+  roomName: null,
   self: null,
   members: [],
   rows: [],
@@ -162,6 +164,7 @@ export function createMachine(options: MachineOptions): Machine {
   let knownSeq = 0;
   let lastError: string | null = null;
   let refused: string | null = null;
+  let roomName: string | null = null;
   let ignoredFrames = 0;
 
   const pending = new Map<ClientMsgId, { text: string; createdAt: number; inFlight: boolean }>();
@@ -266,6 +269,7 @@ export function createMachine(options: MachineOptions): Machine {
 
   function applyWelcome(frame: Extract<ServerMessage, { type: 'welcome' }>): MachineCommand[] {
     const changedServer = serverEpoch !== null && serverEpoch !== frame.epoch;
+    roomName = frame.roomName ?? null;
     self = frame.self;
     members = frame.members;
     serverEpoch = frame.epoch;
@@ -355,6 +359,7 @@ export function createMachine(options: MachineOptions): Machine {
   function snapshot(): MachineSnapshot {
     return {
       phase,
+      roomName,
       self,
       members,
       rows: [...rows],

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT_MAX_LENGTH } from '../../shared/protocol';
 import { countChars, normalizeText } from '../../shared/validate';
-import { roomFromLocation, useChatSocket } from '../hooks/useChatSocket';
+import { useChatSocket } from '../hooks/useChatSocket';
+import { homeUrl } from '../lib/home';
 import type { StoredIdentity } from '../lib/identity';
 import { ConnectionBanner } from './ConnectionBanner';
 import { MessageBubble } from './MessageBubble';
@@ -12,13 +13,14 @@ const PIN_THRESHOLD_PX = 80;
 
 export function Chat({
   identity,
+  room,
   onRename,
 }: {
   identity: StoredIdentity;
+  room: string;
   onRename: (name: string) => void;
 }) {
   const [sessionGeneration, setSessionGeneration] = useState(0);
-  const [room] = useState(() => roomFromLocation(window.location.search));
   const { snapshot, sendText } = useChatSocket(
     { tempId: identity.tempId, name: identity.name },
     sessionGeneration,
@@ -74,7 +76,8 @@ export function Chat({
       <header className="flex items-center gap-3 border-b border-zinc-800 bg-zinc-900 px-4 py-3">
         <h1 className="text-lg font-semibold tracking-tight">tell</h1>
         <span className="text-sm text-zinc-400">
-          我是 <span className="text-zinc-100">{identity.name}</span>
+          <span className="text-zinc-100">{identity.name}</span> 在{' '}
+          <span className="text-zinc-100">{snapshot.roomName ?? room}</span>
         </span>
         <button
           type="button"
@@ -83,6 +86,12 @@ export function Chat({
         >
           改名
         </button>
+        <a
+          href={homeUrl()}
+          className="rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-zinc-800"
+        >
+          回到首頁
+        </a>
       </header>
 
       <AccountPanel
@@ -97,7 +106,7 @@ export function Chat({
         <ul ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           {snapshot.rows.length === 0 && (
             <li className="pt-10 text-center text-sm text-zinc-600">
-              還沒有人說話。開 2 個瀏覽器分頁就能互相看到。
+              還沒有別人說話。要找人聊，可以回到首頁建立房間、邀請別人，或進別的公開房間。
             </li>
           )}
           {snapshot.rows.map((row) => (

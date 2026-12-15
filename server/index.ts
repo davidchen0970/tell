@@ -135,7 +135,10 @@ const migration = migrateHistoryToRooms(db, { databasePath: DB_PATH });
 const rooms = openRooms(db);
 rooms.ensureSystem(SYSTEM_ROOM_HANDLE, '公共大廳');
 const histories = openHistoryRegistry(db);
-const roomHubs = openRoomHubs({ histories });
+const roomHubs = openRoomHubs({
+  histories,
+  nameOf: (handle) => rooms.find(handle)?.name ?? null,
+});
 
 function admit(handle: string, address: string | null): { ok: true } | { ok: false; reason: RejectCode } {
   const room = rooms.find(handle, true);

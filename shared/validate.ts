@@ -272,7 +272,20 @@ function parseWelcome(source: Record<string, unknown>): ServerMessage | null {
   if (identity === null || !isMemberList(members)) {
     return null;
   }
-  return { type: 'welcome', epoch, self: identity, members, historyMode, history, serverTime };
+  const roomName = source['roomName'];
+  if (roomName !== undefined && !isString(roomName)) {
+    return null;
+  }
+  return {
+    type: 'welcome',
+    epoch,
+    self: identity,
+    members,
+    historyMode,
+    history,
+    serverTime,
+    ...(roomName === undefined ? {} : { roomName }),
+  };
 }
 
 function parseError(source: Record<string, unknown>): ServerMessage | null {
