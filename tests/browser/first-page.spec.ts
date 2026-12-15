@@ -36,13 +36,20 @@ test('the first page asks for signing in and reads its own session through the p
 test('the page frame reaches the bottom of the viewport on every engine', async ({ page }) => {
   await page.goto('/');
 
-  const frame = await page.locator('main').boundingBox();
   const viewport = page.viewportSize();
-
-  if (frame === null || viewport === null) {
-    throw new Error('the page frame or the viewport reported no size, so the measurement means nothing');
+  if (viewport === null) {
+    throw new Error('the page reported no viewport size, so the measurement means nothing');
   }
-  expect(frame.height).toBeGreaterThanOrEqual(viewport.height - 1);
+
+  // Read again and again rather than once: a single early read happens while the stylesheet has not
+  // been applied yet, and the frame is then only as tall as its content. That is not a fact about the
+  // layout, and it made this case wobble on a fast machine.
+  await expect
+    .poll(async () => {
+      const frame = await page.locator('main').boundingBox();
+      return frame === null ? 0 : frame.height;
+    }, { message: 'the page frame never reached the bottom of the viewport' })
+    .toBeGreaterThanOrEqual(viewport.height - 1);
 });
 
 test('nothing overflows sideways at the desktop width', async ({ page }) => {

@@ -17,9 +17,9 @@ hand-copied number cannot update itself after the next change, and
 | :--- | :--- |
 | Unit tests | 372 cases, 69 suites, 0 failed |
 | End-to-end tests | 74 cases, 15 suites, 0 failed |
-| Browser tests | 3 cases, 3 engines, 1 files |
+| Browser tests | 9 cases, 3 engines, 2 files |
 | Product code | 6903 lines |
-| Test code | 7103 lines |
+| Test code | 7508 lines |
 | Production dependencies | 3 packages |
 | Development dependencies | 12 packages |
 | Minimum Node version | 24.0.0 |
@@ -48,6 +48,12 @@ History and sequence numbers live in SQLite (`DB_PATH`), so restarting the serve
 longer wipes history: the lineage `epoch` and the counter `seq` both carry over, and a
 reconnecting client still receives a delta.
 
+The 3rd lane drives real browsers, Chromium, Firefox and WebKit once each, and it only takes
+what cannot be shown without 1: whether page script can read the credential, whether the person
+is still signed in after a reload, where the screen stops when a direct room link is refused, and
+where the presence list sits at a wide and a narrow width. Every run of this lane uses its own
+temporary store rather than the development one.
+
 ## A check that can be skipped
 
 One end-to-end case goes through the Vite proxy, so it only runs when the
@@ -55,6 +61,10 @@ development server is present; the others connect to instances they started
 themselves. When the development server is absent it reports **skipped** rather
 than passed, so a pass and a skip stay distinguishable in the report. One CI
 job starts the development server and requires that case not to skip.
+
+The browser lane is not part of `npm run test:all`, because it needs 3 browser engines installed
+first and the promise of that command is that any machine which just cloned the repository can run
+it. CI runs it as its own job, and inside that job it is a required check rather than a bonus.
 
 ## What does not exist yet
 

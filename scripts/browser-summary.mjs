@@ -65,6 +65,13 @@ function markdown(report, runs, retried, failed) {
     lines.push('A case on this list is a case whose timing is not yet understood; treat it as a defect in the case.');
   }
 
+  lines.push(
+    '',
+    'Known noise: a case that restarts the server makes the development proxy print a websocket EPIPE to '
+      + 'stderr. That is the proxy noticing the restart, not a failure, and it appears in the log of every '
+      + 'lane that runs the restart case.',
+  );
+
   lines.push('', '#### Failed cases', '');
   lines.push(failed.length === 0 ? 'None.' : failed.map((run) => `- ${run.engine}: ${run.title}`).join('\n'));
   lines.push('');
