@@ -15,16 +15,16 @@ hand-copied number cannot update itself after the next change, and
 
 | Item | Value |
 | :--- | :--- |
-| Unit tests | 149 cases, 28 suites, 0 failed |
-| End-to-end tests | 16 cases, 4 suites, 0 failed |
-| Product code | 2525 lines |
-| Test code | 2542 lines |
-| Production dependencies | 3 個套件 |
-| Development dependencies | 11 個套件 |
+| Unit tests | 178 cases, 31 suites, 0 failed |
+| End-to-end tests | 21 cases, 5 suites, 0 failed |
+| Product code | 2759 lines |
+| Test code | 3069 lines |
+| Production dependencies | 3 packages |
+| Development dependencies | 11 packages |
 | Minimum Node version | 24.0.0 |
 | Version | 0.0.0 |
-| Tags | 0 |
-| Git remotes | 0 |
+| Tags | 0 tags |
+| Git remotes | 0 remotes |
 
 <!-- npm:status:end -->
 
@@ -61,6 +61,8 @@ job starts the development server and requires that case not to skip.
 - No tags and no change log: the version is still 0.0.0.
 - No branch protection: the checks run in CI, but nothing yet says "red means
   it cannot be merged".
-- No rooms, and nothing built on a verified mailbox yet: verification itself is finished
-  (request, code, rate limits, expiry), but its result is not wired into the room semantics
-  and there is no credential to carry around. See section 2 of [ROADMAP](ROADMAP.en.md).
+- No identity in the interface: the credential and the room semantics are live (several
+  connections from one account are 1 member), but a user in a browser can neither see nor
+  press a single verification control.
+- No rooms: see section 2 of [ROADMAP](ROADMAP.en.md), where one protocol decision still has
+  to be taken before code.

@@ -191,16 +191,7 @@ function scanLines(lines, path) {
   };
 
   lines.forEach((line, index) => {
-    if (skip.has(index)) {
-      return;
-    }
     const lineNumber = index + 1;
-
-    for (const entry of GLOSSARY) {
-      for (const match of line.matchAll(entry.bad)) {
-        report(lineNumber, '異體詞', match[0], `本專案統一寫「${entry.good}」`);
-      }
-    }
 
     if (isEnglishDoc(path)) {
       const odd = [...line].filter((char) => char.charCodeAt(0) > 127);
@@ -209,8 +200,19 @@ function scanLines(lines, path) {
           lineNumber,
           '英文檔含非 ASCII 字元',
           [...new Set(odd)].slice(0, 8).join(' '),
-          '英文檔是中文檔的衍生版，內容一律 ASCII；要引用中文術語就連結到對應的中文章節',
+          '英文檔是中文檔的產生器輸出也一樣要 ASCII；要引用中文術語就連結到對應的中文章節，'
+            + '內容出自產生器就改產生器',
         );
+      }
+    }
+
+    if (skip.has(index)) {
+      return;
+    }
+
+    for (const entry of GLOSSARY) {
+      for (const match of line.matchAll(entry.bad)) {
+        report(lineNumber, '異體詞', match[0], `本專案統一寫「${entry.good}」`);
       }
     }
     for (const match of line.matchAll(SIMPLIFIED_BLOCKED)) {

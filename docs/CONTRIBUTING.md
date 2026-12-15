@@ -68,13 +68,25 @@ Two facts make this safe enough to keep:
    and when the pair disagrees on section, table-row or list-item counts. A skipped
    section or a dropped table row is the hardest translation defect to spot by reading
    and the easiest to spot by counting.
+3. `npm run docs:stamp` refuses to advance a fingerprint when the source changed and the
+   English file has no modification in the working tree. A fingerprint is a claim that the
+   translation was looked at, and 1 command that advances it without the translation being
+   touched turns every later check green. This is not hypothetical: 1 section heading was
+   renamed in Chinese, the English side was never touched, and the stamp made the pair look
+   finished.
 
 After translating, run `npm run docs:stamp <english-file>`. If you decide to leave an
-English file behind on purpose, run the same command: that makes "postponed" one
-recorded decision instead of a slow drift nobody scheduled.
+English file behind on purpose, run `npm run docs:stamp --keep <english-file>`: the flag is
+what makes "postponed" one recorded decision instead of a slow drift nobody scheduled, and
+the command names back which files you postponed.
 
-English documents are ASCII only. If a Chinese term is genuinely needed, link to the
-section that defines it. English terminology is enforced by `scripts/check-text.mjs`,
+What the structural check cannot see is an English sentence that contradicts its source
+while keeping every count and number. Counts catch omissions, not lies, so reading the
+translation is still part of translating.
+
+English documents are ASCII only, including the blocks that `npm run status` writes between
+its markers. A generated table cell is still English text, so when one comes out in the
+wrong language the fix belongs in `scripts/status.mjs`, not in the document. English terminology is enforced by `scripts/check-text.mjs`,
 which is the only place the English term list exists; this file deliberately does not
 copy it.
 

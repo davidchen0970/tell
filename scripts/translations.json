@@ -4,11 +4,11 @@
  "對應": {
   "docs/STATUS.en.md": {
    "來源": "docs/STATUS.md",
-   "指紋": "c5f64fe97f8f30b3"
+   "指紋": "0824c5d62dde551b"
   },
   "README.en.md": {
    "來源": "README.md",
-   "指紋": "a95f7fdc5ee856c0"
+   "指紋": "5e2ee66debb4e790"
   },
   "docs/PROTOCOL.en.md": {
    "來源": "docs/PROTOCOL.md",
@@ -20,7 +20,7 @@
   },
   "docs/ROADMAP.en.md": {
    "來源": "docs/ROADMAP.md",
-   "指紋": "8308a75ef853a7c3"
+   "指紋": "f6e49a88fbb638a0"
   }
  }
 }

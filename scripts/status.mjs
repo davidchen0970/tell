@@ -80,19 +80,20 @@ function rows(data, lang) {
   const suite = (s) => (zh
     ? `${String(s.tests)} 項，${String(s.suites)} 個分類，失敗 ${String(s.fail)}`
     : `${String(s.tests)} cases, ${String(s.suites)} suites, ${String(s.fail)} failed`);
-  const unit = (n, one, many) => (zh ? `${String(n)} ${n === 1 ? '個' : many}` : `${String(n)} ${n === 1 ? one : many}`);
+  const unit = (n, zhUnit, one, many) =>
+    (zh ? `${String(n)} ${zhUnit}` : `${String(n)} ${n === 1 ? one : many}`);
   return [
     [zh ? '項目' : 'Item', zh ? '值' : 'Value'],
     [zh ? '單元測試' : 'Unit tests', suite(data.unit)],
     [zh ? '端到端測試' : 'End-to-end tests', suite(data.e2e)],
     [zh ? '產品碼' : 'Product code', `${String(data.product)}${zh ? ' 行' : ' lines'}`],
     [zh ? '測試碼' : 'Test code', `${String(data.test)}${zh ? ' 行' : ' lines'}`],
-    [zh ? '生產相依' : 'Production dependencies', unit(Object.keys(data.pkg.dependencies ?? {}).length, 'package', '個套件')],
-    [zh ? '開發相依' : 'Development dependencies', unit(Object.keys(data.pkg.devDependencies ?? {}).length, 'package', '個套件')],
+    [zh ? '生產相依' : 'Production dependencies', unit(Object.keys(data.pkg.dependencies ?? {}).length, '個套件', 'package', 'packages')],
+    [zh ? '開發相依' : 'Development dependencies', unit(Object.keys(data.pkg.devDependencies ?? {}).length, '個套件', 'package', 'packages')],
     [zh ? '最低 Node 版本' : 'Minimum Node version', (data.pkg.engines?.node ?? '').replace('>=', '')],
-    [zh ? '版本號' : 'Version', data.pkg.version ?? '未設定'],
-    [zh ? 'tag 數' : 'Tags', zh ? `${String(data.tags)} 個` : String(data.tags)],
-    [zh ? '遠端倉庫' : 'Git remotes', zh ? `${String(data.remotes)} 個` : String(data.remotes)],
+    [zh ? '版本號' : 'Version', data.pkg.version ?? (zh ? '未設定' : 'not set')],
+    [zh ? 'tag 數' : 'Tags', unit(data.tags, '個', 'tag', 'tags')],
+    [zh ? '遠端倉庫' : 'Git remotes', unit(data.remotes, '個', 'remote', 'remotes')],
   ];
 }
 

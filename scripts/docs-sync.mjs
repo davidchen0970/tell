@@ -75,9 +75,16 @@ for (const path of new Set(englishFilesInTree())) {
     });
   }
 }
-const wanted = process.argv.slice(2).includes('--stamp')
-  ? process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
-  : [];
+const args = process.argv.slice(2);
+const wanted = args.includes('--stamp') ? args.filter((arg) => !arg.startsWith('--')) : [];
+const keeping = args.includes('--keep');
+const deferred = [];
+
+function touchedInTree(path) {
+  return execFileSync('git', ['status', '--porcelain', '--', path], { cwd: ROOT, encoding: 'utf8' })
+    .trim()
+    .length > 0;
+}
 
 for (const path of wanted) {
   const entry = pairs[path];
@@ -89,6 +96,20 @@ for (const path of wanted) {
       why: '要先在 translations.json 裡寫明它對應哪份中文來源，否則它不會被漂移檢查管到',
     });
     continue;
+  }
+  const drifted = fingerprint(entry['來源']) !== entry['指紋'];
+  if (drifted && !keeping && !touchedInTree(path)) {
+    findings.push({
+      path,
+      rule: '指紋要前進，但英文版沒動',
+      detail: `${entry['來源']} 已變更，${path} 在工作區裡沒有任何修改`,
+      why: '這一輪若是補譯，改完再蓋指紋；這一輪若是刻意先擱著，跑 docs:stamp --keep，'
+        + '讓擱著留下 1 個明確的指令而不是一條順手推過的指紋',
+    });
+    continue;
+  }
+  if (drifted && keeping) {
+    deferred.push(path);
   }
   entry['指紋'] = fingerprint(entry['來源']);
 }
@@ -117,7 +138,8 @@ for (const [path, entry] of Object.entries(pairs)) {
       path,
       rule: '英文版落後於中文來源',
       detail: `${source} 已變更`,
-      why: '補譯後跑 npm run docs:stamp；要刻意先擱著也要跑同 1 條指令，讓「擱著」是 1 個留痕的決定而不是遺忘',
+      why: '補譯後跑 npm run docs:stamp；要刻意先擱著就跑 npm run docs:stamp --keep，'
+        + '讓「擱著」是 1 個留痕的決定而不是 1 條順手推過的指紋',
     });
     continue;
   }
@@ -136,7 +158,10 @@ for (const [path, entry] of Object.entries(pairs)) {
 if (findings.length === 0) {
   process.stdout.write(
     wanted.length > 0
-      ? `已推進 ${String(wanted.length)} 個檔案的指紋。\n`
+      ? `已推進 ${String(wanted.length)} 個檔案的指紋。`
+        + (deferred.length > 0
+            ? `其中 ${String(deferred.length)} 份是刻意擱著：${deferred.join('、')}\n`
+            : '\n')
       : `文件同步檢查通過（${String(Object.keys(pairs).length)} 組對應）。\n`,
   );
 } else {
