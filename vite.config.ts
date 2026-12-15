@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { VERIFY_PATH_PREFIX, WS_PATH } from './shared/protocol';
+import { DEV_HOST, DEV_PORT, VERIFY_PATH_PREFIX, WS_PATH } from './shared/protocol.ts';
 
 const DEFAULT_SERVER_PORT = '4000';
 
@@ -27,14 +27,17 @@ export function devProxy(env: Record<string, string | undefined>): Record<string
   };
 }
 
+export function devServerOf(
+  env: Record<string, string | undefined>,
+): { host: string; port: number; proxy: Record<string, ProxyEntry> } {
+  return { host: DEV_HOST, port: DEV_PORT, proxy: devProxy(env) };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['WS_', 'PORT']);
 
   return {
     plugins: [react(), tailwindcss()],
-    server: {
-      port: 5173,
-      proxy: devProxy(env),
-    },
+    server: devServerOf(env),
   };
 });

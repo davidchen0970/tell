@@ -73,15 +73,51 @@ jobs:
       - name: Start the dev server and the server
         run: |
           npm run dev:web > /tmp/dev-web.log 2>&1 &
+          web_pid=$!
           npm run dev:server > /tmp/dev-server.log 2>&1 &
-          for _ in $(seq 1 40); do
-            if curl -fsS --max-time 2 http://127.0.0.1:5173/ > /dev/null; then
-              exit 0
+          ws_pid=$!
+          target=$(node -e "import('./shared/protocol.ts').then((m) => console.log(m.DEV_HOST + ':' + String(m.DEV_PORT)))")
+          port=${target##*:}
+          url="http://${target}/"
+          ready=''
+          died=''
+          for _ in $(seq 1 90); do
+            if curl -fsS --max-time 2 "$url" > /dev/null 2>&1; then
+              ready="$url"
+              break
+            fi
+            if ! kill -0 "$web_pid" 2> /dev/null; then
+              died="the dev server process exited on its own (pid $web_pid)"
+              break
             fi
             sleep 1
           done
-          echo 'Dev server not ready within 40 seconds' >&2
-          cat /tmp/dev-web.log /tmp/dev-server.log >&2
+          if [ -n "$ready" ]; then
+            echo "dev server ready on $ready, the same address the proxy case dials" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### The dev server never answered on $target"
+            echo
+            echo "Probed $url once per second for up to 90 seconds. $died"
+            echo
+            echo 'The probe dials the same constant the test dials, DEV_HOST and DEV_PORT in'
+            echo 'shared/protocol.ts, so a green step here means the case below can connect.'
+            echo
+            echo '```'
+            echo '--- how this machine resolves localhost'
+            getent hosts localhost || true
+            echo '--- listening sockets on the dev port and the server port'
+            ss -ltnp 2> /dev/null | grep -E ":$port|:4000" || echo 'nothing listening on either port'
+            echo '--- dev-web.log'
+            tail -n 40 /tmp/dev-web.log || true
+            echo '--- dev-server.log'
+            tail -n 40 /tmp/dev-server.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::${died:-the dev server did not answer on $target within 90 seconds}; the full diagnosis is in the job summary"
+          echo "::error::dev-web.log tail: $(tail -n 3 /tmp/dev-web.log | tr '\n' ' ' | cut -c1-400)"
+          echo "::error::dev-server.log tail: $(tail -n 3 /tmp/dev-server.log | tr '\n' ' ' | cut -c1-400)"
           exit 1
       - name: End-to-end, the proxy case must not skip
         run: TELL_E2E_REQUIRE_PROXY=1 npm run test:e2e

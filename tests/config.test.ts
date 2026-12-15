@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { VERIFY_PATH_PREFIX, WS_PATH } from '../shared/protocol';
-import { devProxy, httpTargetOf } from '../vite.config';
+import { DEV_HOST, DEV_PORT, VERIFY_PATH_PREFIX, WS_PATH } from '../shared/protocol';
+import { devProxy, devServerOf, httpTargetOf } from '../vite.config';
 
 describe('development proxy wiring', () => {
   it('the proxy paths are exactly the 2 paths the client and the server share', () => {
@@ -46,5 +46,26 @@ describe('development proxy wiring', () => {
   it('an invalid PORT never assembles half a URL', () => {
     const proxy = devProxy({ PORT: '' });
     assert.equal(proxy[WS_PATH]?.target, 'ws://127.0.0.1:4000');
+  });
+});
+
+describe('dev server bind address', () => {
+  it('is an address literal, because 2 machines can disagree about which family localhost means', () => {
+    assert.equal(devServerOf({}).host, '127.0.0.1');
+  });
+
+  it('is an IPv4 literal and not a name each host resolves on its own', () => {
+    assert.match(devServerOf({}).host, /^(?:\d{1,3}\.){3}\d{1,3}$/);
+  });
+
+  it('is not a wildcard, which would trade a bind bug for an exposed dev server', () => {
+    assert.notEqual(devServerOf({}).host, '0.0.0.0');
+    assert.notEqual(devServerOf({}).host, '::');
+  });
+
+  it('the probe, the e2e client and the bind read 1 source, so no family can split them', () => {
+    const server = devServerOf({});
+    assert.equal(server.host, DEV_HOST);
+    assert.equal(server.port, DEV_PORT);
   });
 });

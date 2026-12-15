@@ -9,12 +9,12 @@ import type { ClientRequest, IncomingMessage } from 'node:http';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
-import { WS_PATH, seqOf } from '../../shared/protocol.ts';
+import { DEV_HOST, DEV_PORT, WS_PATH, seqOf } from '../../shared/protocol.ts';
 import { parseServerMessage } from '../../shared/validate.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const PROXY_URL = `ws://localhost:5173${WS_PATH}`;
+const PROXY_URL = `ws://${DEV_HOST}:${String(DEV_PORT)}${WS_PATH}`;
 const READY_TIMEOUT_MS = 25_000;
 const REQUIRE_PROXY = process.env.TELL_E2E_REQUIRE_PROXY === '1';
 
@@ -224,7 +224,9 @@ async function waitHealthy(server: ManagedServer, port: number): Promise<void> {
 
 async function isProxyAlive(): Promise<boolean> {
   try {
-    const response = await fetch('http://localhost:5173/', { signal: AbortSignal.timeout(1500) });
+    const response = await fetch(`http://${DEV_HOST}:${String(DEV_PORT)}/`, {
+      signal: AbortSignal.timeout(1500),
+    });
     return response.ok;
   } catch {
     return false;
