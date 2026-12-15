@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUSY_WAIT_MS, openDatabase } from '../../server/database.ts';
-import { openSessions } from '../../server/sessions.ts';
 import {
   DEV_HOST,
   DEV_PORT,
@@ -19,6 +18,7 @@ import {
   freePort,
   RoomClient,
   seededStore,
+  seedPersonOn,
   SESSION_COOKIE,
   startServer,
   stopServer,
@@ -57,8 +57,7 @@ async function devServerCookie(): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const db = openDatabase(dbPath);
     try {
-      const token = openSessions(db).issue('proxy.e2e@corp.example');
-      return `${SESSION_COOKIE}=${token}`;
+      return `${SESSION_COOKIE}=${seedPersonOn(db, 'proxy.e2e@corp.example', `test-proxy-${String(Date.now())}`)}`;
     } catch (error) {
       lastError = error;
       await new Promise((resolve) => setTimeout(resolve, 250));

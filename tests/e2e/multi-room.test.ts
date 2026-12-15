@@ -11,13 +11,13 @@ import {
 } from '../../shared/protocol.ts';
 import { openDatabase } from '../../server/database.ts';
 import { openRooms } from '../../server/rooms.ts';
-import { openSessions } from '../../server/sessions.ts';
 import {
   RoomClient,
   codeFromLog,
   createClient,
   freePort,
   seededStore,
+  seedPersonOn,
   startServer,
   stopServer,
   waitHealthy,
@@ -87,9 +87,8 @@ before(async () => {
     [[LINK_ROOM, 'link'], [PRIVATE_ROOM, 'invite']],
   );
 
-  const sessions = openSessions(seeded);
   for (let index = 0; index < 12; index += 1) {
-    tokens.push(sessions.issue(`witness${String(index)}@e2e.test`));
+    tokens.push(seedPersonOn(seeded, `witness${String(index)}@e2e.test`, `10.1.0.${String(index)}`));
   }
 
   const port = await freePort();

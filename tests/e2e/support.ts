@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openAccounts } from '../../server/accounts.ts';
 import { openDatabase } from '../../server/database.ts';
 import { openSessions } from '../../server/sessions.ts';
 import type { ChildProcess } from 'node:child_process';
@@ -44,15 +45,32 @@ export interface SeededStore {
   dispose(): void;
 }
 
+const SEED_CODE = '424242';
+
+export function seedPersonOn(db: ReturnType<typeof openDatabase>, address: string, sourceId = '127.0.0.1'): string {
+  const accounts = openAccounts(db, {
+    mailer: { send: async () => undefined },
+    newCode: () => SEED_CODE,
+  });
+  const requested = accounts.request(address, sourceId);
+  if (!requested.ok) {
+    throw new Error(`the seed account ${address} could not request a code: ${JSON.stringify(requested)}`);
+  }
+  const confirmed = accounts.confirm(address, SEED_CODE);
+  if (!confirmed.ok) {
+    throw new Error(`the seed account ${address} could not be confirmed: ${JSON.stringify(confirmed)}`);
+  }
+  return openSessions(db).issue(address);
+}
+
 export function seededStore(people = 40): SeededStore {
   const directory = mkdtempSync(join(tmpdir(), 'tell-e2e-store-'));
   const dbPath = join(directory, 'tell.db');
   const db = openDatabase(dbPath);
-  const sessions = openSessions(db);
   const tokens: string[] = [];
 
   for (let index = 0; index < people; index += 1) {
-    tokens.push(sessions.issue(`seed${String(index)}@e2e.test`));
+    tokens.push(seedPersonOn(db, `seed${String(index)}@e2e.test`, `10.0.${String(index >> 7)}.${String(index & 127)}`));
   }
   db.close();
 
