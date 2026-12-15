@@ -29,36 +29,64 @@ updates.
 ## 2. Protocol questions to settle before code
 
 Neither of the 2 remaining features is much work in the source; the real cost is that each
-one changes assumptions already written into the protocol. The order is multiple rooms ->
-accounts, and accounts comes last because it overturns the premises of the first.
+one changes assumptions already written into the protocol. The order reversed this round to
+accounts -> multiple rooms: once every room requires a login, a finished room feature would
+have no way to be accepted at all, and the previous ordering therefore stops holding.
 
-### Multiple rooms
+### The product shape that is settled (not implemented)
 
-The hub currently holds only 1 Map keyed by socket, with no room dimension. "Group by
-roomId" describes a data structure, not the full amount of work. 4 things have to be
-decided before starting:
+The 6 lines below are decisions, not a to-do list. Do not quietly change them while coding:
+change them here first, and move each one into DECISIONS in the phase that delivers it -
+this file is filed by shelf life, and the semantics of protocol fields do not live here.
 
-1. Whether `hello` carries a room identifier, and whether requesting 1 room that does not
-   exist is rejected or creates it automatically.
-2. Once the presence list becomes per-room, the field semantics of `welcome` and `members`
-   change with it - that is a protocol change, not an internal refactor.
-3. Whether the rate limit is counted per connection, per room or per identity. The current
-   behaviour is that every connection is independent, and that choice is pinned by the
-   case "the rate limit is computed independently per connection" in `tests/hub.test.ts`.
-4. Whether the sequence number is global or 1 per room. This decides the id encoding, it
-   pulls on item 1 in both directions, and it is directly related to option A of the
-   persistence decision above.
+1. Accounts with passwords: the password is the everyday login, the one-time code retreats to
+   activation and reset. An existing verified account has to set a password the next time it
+   logs in with a code, and that transition needs an end date - 3 account states must not
+   coexist forever.
+2. There are many accounts, and each account can create and delete its own rooms.
+3. Every room is public or private, chosen when it is created.
+4. Deleting means deactivating; the data is kept forever, and the protocol offers no erase.
+5. Entering any room requires a login, and a person who is not logged in gets 1 page: sign in
+   or register. The original premise of "open the page and talk" ends here, and the quick start
+   and the walkthrough passages about "open 2 tabs and see each other" have to change with it.
+6. The 1st administrator is named by an environment variable read at startup; later promotions
+   are performed by an existing administrator.
+
+### The 4 multiple-room questions still open
+
+1. How a private room admits people: the owner invites named accounts, or anyone holding the
+   room identifier gets in. The first needs a member list and invitation endpoints, the second
+   needs 1 unguessable identifier, and they are different data models.
+2. Where the 1 existing single history goes: merged into a public room produced by renaming the
+   administrator's room, or kept in place as the 1st room with its sequence space intact. This
+   decides whether the move touches sequence numbers, and whether the "a restart does not wipe
+   history" acceptance check has to be redone.
+3. What the people still inside see at the moment a room is deactivated. The current protocol
+   has 1 close reason, and distinguishing them is a protocol change.
+4. The cap on rooms per account and members per room. A resource with no cap has no usable
+   refusal code at the protocol layer.
+
+3 of the 4 questions that used to be listed here are still open, they just moved: whether
+`hello` carries a room identifier, what `welcome` and `members` mean once presence is per room,
+and whether the sequence number is global or 1 per room. The first 2 are the room phase's
+protocol change list; the 3rd decides the id encoding and has to be answered together with item
+2 of this section. The rate limit already has a direction: count per identity, because an
+anonymous connection is no longer the normal case - that choice is currently pinned by the case
+"the rate limit is computed independently per connection" in `tests/hub.test.ts`, so changing it
+means changing the test and its reason together.
 
 ### Putting a verified identity in front of the interface
 
-The credential and the room semantics are done: passing verification issues 1 httpOnly
-cookie, several connections from one account count as 1 member in the room, and the presence
-list carries 1 `verified` field. Of the 3 decisions that took "there is no trusted identity"
-as their premise, items 1 and 2 have been rewritten accordingly in DECISIONS and item 3 is
-kept as it was on purpose. 3 pieces of work remain:
+The credential and the room semantics are done: passing verification issues 1 httpOnly cookie,
+several connections from one account count as 1 member in the room, and the presence list
+carries 1 `verified` field. Of the 3 decisions that took "there is no trusted identity" as their
+premise, items 1 and 2 have been rewritten accordingly in DECISIONS and item 3 is kept as it was
+on purpose. 3 pieces of work remain:
 
-1. The interface has no entry point at all: requesting a code, entering it, and signing out
-   can only be called with curl today, and `verified` has no visual representation.
+1. The interface has no entry point at all: requesting a code, entering it, and signing out can
+   only be called from a terminal today, and `verified` has no visual representation. Once
+   accounts land, what belongs here is sign in, register and set a password - and it is phase 1
+   work either way, because otherwise every later phase has nothing to click.
 2. Name ownership: a verified account does not own its name, because the "rename" action does
    not exist yet, and half-building it would strand an account that grabbed a name forever.
 3. Revocation: there is only "sign out of this 1 credential", not "show me my devices".
