@@ -14,10 +14,7 @@
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
     "exactOptionalPropertyTypes": true,
-    "types": ["node", "vite/client"],
-    "paths": {
-      "@shared/*": ["./shared/*"]
-    }
+    "types": ["node", "vite/client"]
   },
   "include": ["src", "server", "shared", "tests", "vite.config.ts"]
 }
