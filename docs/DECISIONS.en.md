@@ -216,6 +216,36 @@ changed line; the second has to start processes and open ports, so it is left fo
 pre-commit and CI. The practical consequence of merging them into 1 command is that
 people stop running even the unit tests.
 
+### The 3rd test lane only takes what a browser is needed for
+
+Unit tests guard pure functions and the end-to-end lane guards the protocol and the endpoints; neither opens
+a browser, so a whole class of promises had no layer at all: whether a page can read the credential, what a
+`?room=` link actually ends up doing with navigation and the stored intent, what the page receives when the
+development proxy does not forward a path, and whether a layout overflows at some width. That class produced
+2 real incidents recently, both found by a person **looking at the screen**, and the same class should not
+stay a matter of looking.
+
+So there is a 3rd lane, with its entry rule stated as 1 sentence: only a fact that cannot be verified without
+a real browser belongs in it. Protocol fields, refusal codes, rate limits, sequence numbers and lineage are
+already guarded by something cheaper and steadier, and moving them up would turn 1 defect into 2 red marks.
+
+The costs, stated:
+
+* It is not part of `npm run test:all`. That command promises that any machine which just cloned the
+  repository can run it, and this lane needs 3 browser engines installed first; a machine without them should
+  not be blocked by it. CI runs this same command as its own job.
+* 3 engines times the number of cases is a linear cost. If that ever hurts, the move is to push down cases a
+  node lane could verify, not to drop an engine.
+* Flakiness. The policy is no retries locally and at most 1 retry in CI, and a case that only passes after a
+  retry is listed in the job summary. A hidden flake is worse than an occasional red, because the next real
+  defect gets written off as "it wobbled again".
+
+This lane differs on purpose in 2 ways: every run uses a temporary database instead of the development one,
+and it starts its own 2 services instead of asking the reader to stop the development server first. Same
+reason both times - it runs on the machine somebody is using, and sharing any piece of state would collapse
+"the test is red" and "my data is broken" into the same message, which is the last thing a test lane should
+cause.
+
 ### The connection path is a protocol constant, not an environment variable
 
 The path only works when the client, the development proxy and the server all agree on

@@ -60,6 +60,38 @@ function runSuite(pattern, extraArgs = []) {
   return summary;
 }
 
+function browserLane() {
+  const result = spawnSync(
+    process.execPath,
+    ['node_modules/@playwright/test/cli.js', 'test', '--list', '--reporter=json'],
+    { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 },
+  );
+  let report;
+  try {
+    report = JSON.parse(result.stdout ?? '');
+  } catch {
+    process.stdout.write(`${result.stdout ?? ''}${result.stderr ?? ''}`);
+    throw new Error('cannot enumerate the browser lane; the command above is the one the state script ran');
+  }
+  const specs = [];
+  const collect = (node) => {
+    for (const spec of node.specs ?? []) {
+      specs.push(spec);
+    }
+    for (const child of node.suites ?? []) {
+      collect(child);
+    }
+  };
+  for (const suite of report.suites ?? []) {
+    collect(suite);
+  }
+  return {
+    specs: specs.length,
+    engines: (report.config?.projects ?? []).length,
+    files: (report.suites ?? []).length,
+  };
+}
+
 function measure() {
   const require = createRequire(import.meta.url);
   const pkg = require(join(ROOT, 'package.json'));
@@ -69,6 +101,7 @@ function measure() {
     pkg,
     unit,
     e2e,
+    browser: browserLane(),
     product: countLines(PRODUCT_DIRS, PRODUCT_EXTENSIONS),
     test: countLines(TEST_DIRS, TEST_EXTENSIONS),
     tags: git(['tag']).split('\n').filter(Boolean).length,
@@ -87,6 +120,12 @@ function rows(data, lang) {
     [zh ? '項目' : 'Item', zh ? '值' : 'Value'],
     [zh ? '單元測試' : 'Unit tests', suite(data.unit)],
     [zh ? '端到端測試' : 'End-to-end tests', suite(data.e2e)],
+    [
+      zh ? '瀏覽器測試' : 'Browser tests',
+      zh
+        ? `${String(data.browser.specs)} 個案例，${String(data.browser.engines)} 個引擎，${String(data.browser.files)} 支檔案`
+        : `${String(data.browser.specs)} cases, ${String(data.browser.engines)} engines, ${String(data.browser.files)} files`,
+    ],
     [zh ? '產品碼' : 'Product code', `${String(data.product)}${zh ? ' 行' : ' lines'}`],
     [zh ? '測試碼' : 'Test code', `${String(data.test)}${zh ? ' 行' : ' lines'}`],
     [zh ? '生產相依' : 'Production dependencies', unit(Object.keys(data.pkg.dependencies ?? {}).length, '個套件', 'package', 'packages')],

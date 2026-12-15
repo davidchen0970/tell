@@ -58,6 +58,7 @@ credential is a cookie, and a cookie does not cross an origin.
 npm run typecheck   # all source code, strict mode
 npm test            # unit tests: pure synchronous, opens no port, finishes in seconds
 npm run test:e2e    # end to end: starts its own server instance, includes graceful shutdown
+npm run test:browser # browser lane: 3 engines, and it starts its own front end and server
 npm run check       # text and documentation consistency, including stale state numbers
 npm run build       # client bundle
 ```
@@ -66,6 +67,10 @@ Splitting `test` from `test:e2e` is deliberate: the first is purely synchronous 
 never touches the network, so whatever you change you can run again in seconds; the
 second has to start a process and open a port, so it belongs before a commit and in
 CI. Both have to pass; `npm run test:all` runs the two in one go.
+
+`test:browser` is deliberately not in `test:all`, because it needs 3 browser engines installed first
+and the promise of `test:all` is that any machine that just cloned the repository can run it. It is its
+own command, and CI runs that same command as its own job.
 
 The number of tests and the coverage are not copied into this file. Copying them
 once creates a 2nd truth that has to be kept in sync, and it will expire; those

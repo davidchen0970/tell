@@ -50,12 +50,16 @@ Vite 開發伺服器（5173）── 靜態資源 + HMR + 代理（/ws 與 /veri
 npm run typecheck   # 全部原始碼，嚴格模式
 npm test            # 單元測試：純同步、不開連接埠，秒級跑完
 npm run test:e2e    # 端到端：自己起一個伺服端實例，含優雅關閉
+npm run test:browser # 瀏覽器層：3 個內核各跑 1 次，自己起前端與伺服端
 npm run check       # 文字與文件一致性檢查，含狀態數字是否過期
 npm run build       # 前端打包
 ```
 
 `test` 與 `test:e2e` 分開是刻意的：前者純同步、不碰網絡，改什麼都可以秒級跑一次；
 後者要起進程、開連接埠，留給提交前與 CI。兩者都要過，`npm run test:all` 一次跑完。
+
+`test:browser` 刻意不進 `test:all`：它要先裝 3 個瀏覽器內核才跑得起，而 `test:all` 的承諾是
+「任何機器 clone 下來就能跑」。它是 1 條自己要按的指令，CI 另開 1 個工作執行同一條。
 
 測試數量與涵蓋範圍不在這裡抄一份。抄 1 遍就有了第 2 份需要同步的真相，而它必定
 會過期；那些數字在 [docs/STATUS.md](docs/STATUS.md)，由 `npm run status` 產生。

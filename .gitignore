@@ -13,3 +13,7 @@ server/data/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+.playwright-artifacts/
+test-results/
+playwright-report/

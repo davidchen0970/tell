@@ -281,9 +281,17 @@ that connection once the identity changes; if it does not catch up, reload the p
 | `npm run typecheck` | type checking over all source, strict |
 | `npm test` | unit tests, no ports opened, finishes in seconds |
 | `npm run test:e2e` | end-to-end tests, each suite spawns its own server |
+| `npm run test:browser` | the browser lane: Chromium, Firefox and WebKit, each driving the real page |
 | `npm run check` | text rules, Chinese/English document sync, stale state numbers |
 | `npm run status` | regenerates the state numbers (never edit that block by hand) |
 | `npm run build` | bundles, and type checks on the way |
+
+Stop `npm run dev` before the browser lane: it starts its own client and server, and it takes the 2 ports
+the protocol names (5173 for the client, 4173 for the real-time server). Every run uses its own temporary
+database and never `server/data/tell.db`, so what you tested by hand stays out of its way and nothing it
+creates stays behind on your machine. The trace, screenshot and video of a failing case land in
+`.playwright-artifacts/` (ignored), and CI uploads that directory when the lane is red, so a failure can be
+read instead of guessed at.
 
 One end-to-end case goes through the client development proxy, so it only runs when both that
 server and the real-time server behind it are present, and otherwise reports **skipped** rather

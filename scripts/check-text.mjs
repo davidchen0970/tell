@@ -268,7 +268,7 @@ function scanLines(lines, path) {
     const isFence = /^\s*(?:`{3,}|~{3,})/.test(line);
 
     if (isEnglishDoc(path) && !isFence) {
-      const prose = line.replace(/`[^`]*`/g, '');
+      const prose = line.replace(/`[^`]*`/g, '').replace(/[\w./-]+\.[A-Za-z]{1,5}\b/g, '');
       for (const entry of GLOSSARY_EN) {
         for (const match of prose.matchAll(entry.bad)) {
           report(lineNumber, 'English term', match[0], `this project writes ${entry.good}`);
@@ -315,7 +315,7 @@ function scanLines(lines, path) {
   if (isMarkdown) {
     findings.push(...brokenLinks(lines, path, skip));
   }
-  if (path.startsWith('tests/') && path.endsWith('.test.ts')) {
+  if (path.startsWith('tests/') && /\.(test|spec)\.ts$/.test(path)) {
     findings.push(...chineseTestVoice(lines).map((item) => ({ path, ...item })));
   }
   return { findings, suspects };

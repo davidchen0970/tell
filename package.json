@@ -16,6 +16,7 @@
     "test": "node --import tsx --test \"tests/*.test.ts\"",
     "test:e2e": "node --import tsx --test --test-timeout=60000 \"tests/e2e/*.test.ts\"",
     "test:all": "npm test && npm run test:e2e",
+    "test:browser": "playwright test",
     "typecheck": "tsc --noEmit",
     "check": "npm run check:text && npm run check:docs && npm run check:status",
     "check:text": "node scripts/check-text.mjs",
@@ -32,6 +33,7 @@
     "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
