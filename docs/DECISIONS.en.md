@@ -159,6 +159,40 @@ with every line labelled as development output. A real transport is deliberately
 written while we are at it: an SMTP client written without a provider or credentials is code
 nobody has exercised, and it would ship the illusion that it works.
 
+### The credential lives in an httpOnly cookie, never in JavaScript
+
+The obvious move is to keep the token in localStorage, which costs the client one layer of
+code. Rejected for 3 reasons. Every character this application renders comes from untrusted
+user input, so a single XSS carries off a 30 day sign-in identity. The project has held one
+invariant deliberately until today - nothing that could serve as a credential is stored in
+localStorage - and putting a token there breaks it permanently, after which every later
+addition gets easier rather than harder. And a cookie is attached by the browser to both the
+handshake and the requests, so the connection state machine gains no new state; that machine
+is the most expensive part of the client, and 1 fewer state is 1 fewer class of bug.
+
+The price is the CSRF surface, held by 2 barriers that already existed: every endpoint checks
+the `Origin` allowlist, and the cookie is `SameSite=Strict`. Neither was added for the
+credential, which is exactly why both work on the first day.
+
+### 1 credential is worth 1 member, grouped by account not by connection
+
+1 entry in the presence list stands for 1 person, so the grouping key is the account - not the
+connection, not the tab, not the credential itself. Grouping by connection is the status quo,
+where one more tab is one more member. Grouping by credential would count a phone and a laptop
+as 2 people, and that is an accident of 1 credential per device, not what a room means.
+
+In the implementation a member hangs off a presence group, and connections join and leave that
+group instead of owning a member. That is what makes dropping 1 connection announce nothing and
+only the last one announce `left` - the thing grouping by connection cannot express.
+
+### Downstream carries 1 boolean for "verified", not an account id
+
+The presence list gains `Member.verified`, absent rather than `false` when anonymous. A stable
+account identifier was considered, because with it a client could recognise its own people
+reliably. But a stable account id in the presence list lets anyone watching it for a few days
+link one person's connections under different names. Mailbox verification buys "this address
+belongs to this person", not "everyone may track this person", so the presence list keeps 1
+boolean with no identifying power.
 ### Sequence numbers and lineage survive restarts
 
 Once there is a store, one question has to be settled: does `seq` keep counting after a
@@ -289,8 +323,10 @@ decided against it" look the same in the code; only writing them down tells them
 | Limitation | Trigger condition | Trade-off that accepts it |
 | :--- | :--- | :--- |
 | A very small number of messages may be duplicated after reconnecting | Disconnecting after sending, before the acknowledgement arrives | Duplicates are preferred over silently losing anything; resending costs nothing, de-duplication needs extra state. The value of this row is that it gets mistaken for a bug: the usual fix is to stop resending altogether, and that is the worse behaviour |
-| Name suffixes consider only the members online right now | 2 people with the same name, one leaves and the other reloads | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration. Keeping a name fixed would require accounts |
-| The same person opening 2 tabs counts as 2 members | Multiple tabs in the same browser | There is no trusted source of identity. Merging them would require accounts |
+| Name suffixes consider only the members online right now | 2 people with the same name, one leaves and the other reloads | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration |
+| A verified account does not own its name | It re-enters the room and its name happens to be taken | Owning a name needs a "rename" action to lean on, otherwise an account that grabs a name is stuck forever; neither the interface nor the flow exists, so it is not half-built here |
+| A new verification does not invalidate credentials on other devices | A mailbox is briefly in someone else's hands and then taken back | Turning a new verification into a kick-everyone-out event pretends it is a password reset. Real revocation needs a "which devices do I have" list with controls, which is 1 feature rather than 1 flag |
+| Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header and degrades to an anonymous connection when it does not, with no error. There is no real browser here to test that half; the end-to-end suite can only prove the server side is correct |
 | The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |
 | History is retained only for the most recent 200 messages | The conversation outgrows the ring buffer | Keeping the retention bounded is what avoids designing a second pagination protocol |
 | One public room | Always | 1 room is enough to validate the architecture |

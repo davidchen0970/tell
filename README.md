@@ -26,18 +26,20 @@ npm run dev
 
 ```
 瀏覽器
-  │  ws://localhost:5173/ws
+  │  ws://localhost:5173/ws  +  http://localhost:5173/verify/*
   ▼
-Vite 開發伺服器（5173）── 靜態資源 + HMR + WebSocket 代理
-  │  ws://127.0.0.1:4000/ws
+Vite 開發伺服器（5173）── 靜態資源 + HMR + 代理（/ws 與 /verify）
+  │  ws://127.0.0.1:4000/ws  +  http://127.0.0.1:4000/verify/*
   ▼
-WebSocket 伺服端（4000）
-  ├─ hub      連線註冊、房間成員、廣播
-  └─ history  存在 SQLite 的 ring buffer，保留最近 200 則
+伺服端（4000）
+  ├─ hub       連線註冊、房間成員、廣播
+  ├─ history   存在 SQLite 的 ring buffer，保留最近 200 則
+  └─ accounts  信箱驗證碼與登入憑證，與 history 共用 1 個資料庫
 ```
 
-瀏覽器只連同域的 `/ws`，由 Vite 轉發到 4000，所以前端原始碼裡沒有任何一處寫著
-連接埠號；換成正式環境時，把同一條路徑交給反向代理即可，前端不用改。
+瀏覽器只連同域的 `/ws` 與 `/verify/*`，由 Vite 轉發到 4000，所以前端原始碼裡沒有任何一處
+寫著連接埠號；換成正式環境時，把同一路徑前綴交給反向代理即可，前端不用改。驗證相關的 4 個
+端點與 `/ws` 同源，是因為憑證走 cookie，跨域就帶不過去。
 
 ## 驗證
 
@@ -92,9 +94,10 @@ npm run setup:hooks
 等到某個英文讀者讀到幾週前的版本才發現。完整規則在
 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
 
-註冊驗證目前只到伺服端為止：`POST /verify/request` 與 `POST /verify/confirm`。本地沒有
-接真正的信件服務，驗證碼會印在 `npm run dev` 的日誌裡，那一行會標明是開發用途。把「驗證
-過的身分」接進房間語意是下一步。
+註冊與驗證目前只有伺服端：`POST /verify/request`、`POST /verify/confirm`、
+`GET /verify/session`、`DELETE /verify/session`，驗證通過會拿到 1 個 httpOnly cookie。
+介面上一個按鈕都還沒有，得用 curl；本地也沒有接真正的信件服務，驗證碼會印在 `npm run dev`
+的日誌裡，那一行會標明是開發用途。
 
 ## 結構
 

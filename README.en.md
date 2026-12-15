@@ -31,20 +31,22 @@ Point two different browsers (or one normal window plus one private window) at
 
 ```
 Browser
-  |  ws://localhost:5173/ws
+  |  ws://localhost:5173/ws  +  http://localhost:5173/verify/*
   v
-Vite development server (5173) - static assets + HMR + WebSocket proxy
-  |  ws://127.0.0.1:4000/ws
+Vite development server (5173) - static assets + HMR + proxy for /ws and /verify
+  |  ws://127.0.0.1:4000/ws  +  http://127.0.0.1:4000/verify/*
   v
-WebSocket server (4000)
-  |-- hub      connection registry, room members, broadcast
-  +-- history  ring buffer stored in SQLite, keeps the most recent 200 messages
+Server (4000)
+  |-- hub       connection registry, room members, broadcast
+  |-- history   ring buffer stored in SQLite, keeps the most recent 200 messages
+  +-- accounts  mailbox verification codes and sign-in credentials, 1 database with history
 ```
 
-The browser only ever connects to the same-origin `/ws`, and Vite forwards it to
-4000, so not a single place in the client source code has a port number written
-in it. When you move to a production environment, hand the same path to a reverse
-proxy and the client needs no change.
+The browser only ever connects to the same-origin `/ws` and `/verify/*`, and Vite forwards
+them to 4000, so not a single place in the client source code has a port number written in it.
+When you move to a production environment, hand the same path prefix to a reverse proxy and the
+client needs no change. The 4 verification endpoints are same-origin with `/ws` because the
+credential is a cookie, and a cookie does not cross an origin.
 
 ## Verification
 
@@ -111,10 +113,12 @@ and forgetting the translation is blocked by `npm run check:docs`, so it does no
 until some English reader notices they are reading a weeks-old version. The complete
 rules are in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
-Registration stops at the server for now, behind two HTTP endpoints:
-`POST /verify/request` and `POST /verify/confirm`. No real mail transport is wired, so the
-code is printed to the `npm run dev` log with a line labelling it as development output.
-Making a verified identity mean something inside the room is the next step.
+Registration and verification are server-only, behind 4 HTTP endpoints:
+`POST /verify/request`, `POST /verify/confirm`, `GET /verify/session` and
+`DELETE /verify/session`; passing verification returns 1 httpOnly cookie. The interface has not
+a single control for any of it yet, so today you call them with curl, and no real mail transport
+is wired, so the code is printed to the `npm run dev` log with a line labelling it as
+development output.
 
 ## Layout
 

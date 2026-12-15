@@ -123,6 +123,31 @@ address exist". `403` means the origin is not on the allowlist or the method is 
 share one address validator (`shared/validate.ts`), so a `400` should almost never appear
 in normal use; when it does, something is judging addresses on its own.
 
+## Account credential (HTTP)## Account credential (HTTP)
+
+The credential you get after verification is a cookie, not a string handed to JavaScript.
+Named `tell.session`, with `HttpOnly`, `SameSite=Strict`, `Path=/`, and a lifetime of 30
+days.
+
+| Endpoint | Request | Response |
+| :--- | :--- | :--- |
+| `GET /verify/session` | none | `200 {"verified": true}` with a live credential; `200 {"verified": false}` with none or an expired one |
+| `DELETE /verify/session` | none | always `204`, and the cookie expires; asking without a credential gives the same answer |
+
+`POST /verify/confirm` adds 1 `Set-Cookie` on success and its body does not change. These 3
+endpoints share the origin allowlist and method checks of the verification endpoints; the
+rules are in the previous section.
+
+The credential is stored hashed too: what goes out is 32 random bytes, what lands in the
+database is their SHA-256. A leaked backup buys no usable sign-in state, which is the same
+reason a verification code is stored hashed.
+
+There are exactly 3 ways a credential dies, and each names who holds the switch: the user
+signs out (`DELETE`), 30 days pass, or the account accumulates more than 10 live credentials
+and the oldest is evicted. Passing a new verification does **not** invalidate credentials on
+other devices. That is a choice, not an omission; the reasoning and the price are in
+[DECISIONS](DECISIONS.en.md).
+
 ## Reconnect and history replay
 
 The message id has the form `<epoch>.<seq>`. The `epoch` is an 8 character string that
@@ -158,6 +183,27 @@ two together and switches to full, and reports no error. All it means is "I cann
 which messages I missed", so degrading is the safe and painless handling, and there is
 no need to break the connection over it.
 
+## What a credential changes inside the room
+
+1 credential makes all of a person's connections. Grouping is by the account
+itself, not by connection and not by browser tab: a phone and a laptop hold 2 credentials and are still 1 member in the room.
+
+* The account's first connection creates the member, and its `hello` decides the name.
+* Later connections reuse that member: the same `id` and name in `welcome.self`, any further
+  `hello.name` is ignored, and **no** second `joined` announcement is sent.
+* The member exists while "at least 1 connection remains". Dropping one announces nothing; the
+  last one dropping sends `left`.
+* The presence list is therefore a list of people, while `/health` reports connection counts
+  separately. The two numbers differ and an operator has to read them apart.
+
+Downstream gains exactly 1 field, `Member.verified`, which is absent rather than `false` for an
+anonymous member. It is 1 boolean, not an account identifier: a stable account id in the
+presence list would let anyone watching it for a few days link one person's connections under
+different names, and that is precisely what mailbox verification should not hand out for free.
+
+A connection that arrives with an expired or unrecognised credential is treated as anonymous
+and gets no error. The client asks `GET /verify/session` on its own, so it can tell the user
+"you are signed out" instead of letting them sit in the room believing they are verified.
 ## The claiming rule for optimistic updates
 
 When a `chat` is sent, the client immediately inserts a pending bubble by way of
@@ -258,6 +304,9 @@ to be reclaimed are the server's own.
 | Per address hourly cap | 5 |
 | Per source connection hourly cap | 20 |
 | Address length | 254 code points |
+| Credential lifetime | 30 days |
+| Live credentials per account | 10 |
+| Credential random value | 32 bytes |
 | Reconnect backoff | starts at 0.5 s, doubles each round up to a ceiling of 8 s, plus 0 to 250 ms of jitter |
 
 The unit of every length is always the Unicode code point, never the UTF-16 code unit.

@@ -49,20 +49,22 @@ decided before starting:
    pulls on item 1 in both directions, and it is directly related to option A of the
    persistence decision above.
 
-### Accounts and trusted identity
+### Putting a verified identity in front of the interface
 
-3 of the current decisions take "there is no trusted identity" as their premise, and
-adding accounts flips all of them at once:
+The credential and the room semantics are done: passing verification issues 1 httpOnly
+cookie, several connections from one account count as 1 member in the room, and the presence
+list carries 1 `verified` field. Of the 3 decisions that took "there is no trusted identity"
+as their premise, items 1 and 2 have been rewritten accordingly in DECISIONS and item 3 is
+kept as it was on purpose. 3 pieces of work remain:
 
-1. `tempId` is not a credential - which is why nothing that could serve as a credential is
-   stored in localStorage.
-2. The same person opening 2 tabs counts as 2 members.
-3. Name suffixes look only at the members online right now, and a name is released once
-   everyone who held it has left.
+1. The interface has no entry point at all: requesting a code, entering it, and signing out
+   can only be called with curl today, and `verified` has no visual representation.
+2. Name ownership: a verified account does not own its name, because the "rename" action does
+   not exist yet, and half-building it would strand an account that grabbed a name forever.
+3. Revocation: there is only "sign out of this 1 credential", not "show me my devices".
 
-Item 3 is pinned by 3 cases, and item 1 has a case that covers localStorage being
-unavailable; **item 2 is currently pinned by no test at all**, so changing it will not
-turn anything red and you have to add 1 yourself.
+The trade-offs for items 2 and 3 sit in the known-limitations table of DECISIONS; read those
+2 rows before touching either.
 
 ## 3. Maintenance loose ends
 
