@@ -8,7 +8,8 @@ import {
   TEXT_MAX_LENGTH,
   VERIFY_CODE_PATTERN,
 } from './protocol';
-import type { VerifyFailure } from './protocol';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './protocol';
+import type { PasswordFailure, VerifyFailure } from './protocol';
 import type {
   ChatEntry,
   ClientMessage,
@@ -314,7 +315,7 @@ const ADDRESS_PATTERN = new RegExp(
   `^[${ADDRESS_LOCAL}]+(?:\\.[${ADDRESS_LOCAL}]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$`,
 );
 
-export type HttpReject = VerifyFailure | 'invalid_request';
+export type HttpReject = VerifyFailure | PasswordFailure | 'invalid_request';
 
 export type HttpOutcome<T> = { ok: true; value: T } | { ok: false; reason: HttpReject };
 
@@ -329,6 +330,26 @@ function containsUnsafeCodePoint(value: string): boolean {
     }
   }
   return false;
+}
+
+export function hasUnsafeCodePoint(value: string): boolean {
+  return containsUnsafeCodePoint(value);
+}
+
+export type PasswordOutcome = { ok: true; value: string } | { ok: false; reason: HttpReject };
+
+export function parsePassword(value: unknown): PasswordOutcome {
+  if (typeof value !== 'string') {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const length = countChars(value);
+  if (length < PASSWORD_MIN_LENGTH || length > PASSWORD_MAX_LENGTH) {
+    return { ok: false, reason: 'weak_password' };
+  }
+  if (value.trim().length === 0 || containsUnsafeCodePoint(value)) {
+    return { ok: false, reason: 'weak_password' };
+  }
+  return { ok: true, value };
 }
 
 export function normalizeAddress(value: string): string {

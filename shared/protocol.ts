@@ -194,6 +194,11 @@ export function isSameEpoch(a: EntryId, b: EntryId): boolean {
   return left !== null && left === epochOf(b);
 }
 
+export const PASSWORD_MIN_LENGTH = 10;
+export const PASSWORD_MAX_LENGTH = 512;
+
+export type PasswordFailure = 'weak_password';
+
 export type VerifyFailure = 'invalid_code' | 'rate_limited';
 
 export const VERIFY_FAILURE_LABEL: Record<VerifyFailure, string> = {
