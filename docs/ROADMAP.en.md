@@ -51,29 +51,36 @@ this file is filed by shelf life, and the semantics of protocol fields do not li
    and the walkthrough passages about "open 2 tabs and see each other" have to change with it.
 6. The 1st administrator is named by an environment variable read at startup; later promotions
    are performed by an existing administrator.
+7. A room has 3 admission modes, chosen when it is created: `public` is listed on the home page and
+   any signed-in person may enter, `link` is unlisted and the handle is the permission, `invite` is
+   unlisted and only the named list may enter. The earlier "public or private" therefore expands
+   into these 3 values - 2 switches would leave 1 combination nobody can describe, 3 values cannot.
+8. Public rooms are listed on the home page for anybody to pick, and the home page is also the sign-in
+   page: a person who is not signed in sees no room list at all.
+9. The existing single history is cleared and rooms start fresh - no move, and no preserved "old lobby".
+10. An account may hold 20 **active** rooms and a room may hold 50 members; an owner is never subject
+    to their own room's member cap. Testing surfaced 1 side effect: deactivating returns the slot, so
+    "deactivate then reopen" really does allow 1 more room. That is accepted here because it is
+    reversible and the owner could reach the same result anyway.
+11. The moment a room is deactivated, the people still inside are shown the reason and then removed.
+    The protocol carries 1 close reason today, so this needs a new field.
+12. Reactivating a deactivated room whose name somebody else took in the meantime is refused with
+    a request to rename, rather than taking the name back by force.
 
-### The 4 multiple-room questions still open
 
-1. How a private room admits people: the owner invites named accounts, or anyone holding the
-   room identifier gets in. The first needs a member list and invitation endpoints, the second
-   needs 1 unguessable identifier, and they are different data models.
-2. Where the 1 existing single history goes: merged into a public room produced by renaming the
-   administrator's room, or kept in place as the 1st room with its sequence space intact. This
-   decides whether the move touches sequence numbers, and whether the "a restart does not wipe
-   history" acceptance check has to be redone.
-3. What the people still inside see at the moment a room is deactivated. The current protocol
-   has 1 close reason, and distinguishing them is a protocol change.
-4. The cap on rooms per account and members per room. A resource with no cap has no usable
-   refusal code at the protocol layer.
+### The 2 multiple-room questions still open
 
-3 of the 4 questions that used to be listed here are still open, they just moved: whether
-`hello` carries a room identifier, what `welcome` and `members` mean once presence is per room,
-and whether the sequence number is global or 1 per room. The first 2 are the room phase's
-protocol change list; the 3rd decides the id encoding and has to be answered together with item
-2 of this section. The rate limit already has a direction: count per identity, because an
-anonymous connection is no longer the normal case - that choice is currently pinned by the case
-"the rate limit is computed independently per connection" in `tests/hub.test.ts`, so changing it
-means changing the test and its reason together.
+1. Whether `epoch` becomes 1 per room or stays global once the sequence number is per room. This
+   decides whether a client re-entering the same room can tell that the server restarted.
+2. What the 1st page shows a person who is not signed in. Today it asks for a name, which is a
+   display nickname in the protocol, and once signing in is mandatory, "name first then sign in"
+   and "sign in then name" are 2 different first impressions - they also decide whether a nickname
+   belongs to an account.
+
+3 of the previous 4 questions converged with these decisions: `hello` carries the room, presence is
+per room, and the rate limit counts by identity. The price of that last 1 is recorded here because
+it is pinned by the case "the rate limit is computed independently per connection" in
+`tests/hub.test.ts` - changing it means changing the test and its reason together.
 
 ### Putting a verified identity in front of the interface
 
