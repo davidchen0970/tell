@@ -93,20 +93,29 @@ the user believing the name they set took effect, when in fact it did not.
 
 ## Reconnect and history replay
 
-The message id has the form `<epoch>.<seq>`, where `epoch` is an 8 character string
-generated when the server starts.
+The message id has the form `<epoch>.<seq>`. The `epoch` is an 8 character string that
+the store creates on the **first** start and then keeps; every later start reuses the
+same value. `seq` is a monotonically increasing counter that also survives restarts: it
+is never reset and a number is never handed out twice.
 
-The in-memory store resets the sequence to zero after a restart. If the id were only
-an increasing number, the `"57"` a client is holding would be meaningless on the new
-server - it could redraw old messages as new ones, or skip every new message. Comparing
-the `epoch` and finding it different is how you know this is another instance, so the
-request turns into a request for the full history.
+So an id does two jobs. `seq` tells a client how many messages it missed; `epoch` tells
+it whether this is still the same history at all. With only an increasing number and no
+lineage marker, a client holding `"57"` after the database was replaced would be pointing
+into an unrelated history - it could redraw old messages as new ones, or skip every new
+message. A different `epoch` is exactly that case, so the answer is a full snapshot.
 
 | Situation | `historyMode` | What the client does |
 | :--- | :--- | :--- |
 | The `epoch` matches and the cursor is still inside the retained range | `delta` | Append the missing gap in order |
-| The `epoch` differs, or the cursor has already been evicted | `full` | Clear the list, then redraw the whole thing |
+| The `epoch` differs (a different database), or the cursor was evicted | `full` | Clear the list, then redraw the whole thing |
 | `hello` carried no cursor (first connection) | `full` | Same as above |
+
+Gaps in `seq` are allowed and guaranteed to happen: a system announcement takes an id
+before broadcasting and is never written to history, and a crash can land between taking
+a number and storing the message. Gap detection always compares with `>`, never with
+contiguity - an implementation that assumes there are no holes starts losing messages
+after its first crash.
+
 
 `historyMode` is an explicit field; the client is not allowed to infer it from the
 length of `history` or from the id range. The symptom of guessing it wrong is lost or

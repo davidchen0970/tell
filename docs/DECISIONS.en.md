@@ -14,7 +14,7 @@ ROADMAP, not here.
 
 ## 1. Scope and technology choices
 
-### No passwords, one public room, in-memory storage
+### No passwords, one public room, a bounded history
 
 The scope stops at "enough to validate the architecture", not at "enough to ship".
 No passwords does not mean no identity: `tempId` lets the same browser recognise the
@@ -121,6 +121,22 @@ missing fields, an unrecognised message kind, the test still asserts that the ex
 state was not silently cleared - an interface that still looks connected is a harder
 failure to notice than a crash.
 
+### Sequence numbers and lineage survive restarts
+
+Once there is a store, one question has to be settled: does `seq` keep counting after a
+restart? It does. If persistence kept the content but invalidated the cursor, replay would
+stop existing in exactly the scenario it was built for, which is the server coming back.
+The rejected alternative was to keep resetting to zero: not one line of the protocol would
+change and there would be less code, but after a restart every client redraws everything,
+so what persistence saves is content rather than traffic.
+
+The price is written into the protocol as well. The meaning of `epoch` moves from "another
+instance" to "another database", so it has to be generated on first start and stored there
+instead of drawn again on every start; `seq` becomes a counter that itself needs
+persisting, and taking a number is not guaranteed to commit together with writing the
+message. The protocol therefore has to allow gaps out loud, and gap detection compares
+values rather than relying on contiguity.
+
 ### Unit tests and end-to-end tests are 2 separate commands
 
 The first is purely synchronous, touches no network, and is worth running after every
@@ -221,7 +237,6 @@ repeats the other's content.
 | What is left out | Reason |
 | :--- | :--- |
 | Accounts and passwords | The minimal prototype needs an identifiable identity, not a trusted one |
-| Message persistence | Memory is enough to validate the architecture; being wiped by a restart is an acceptable status quo |
 | Multiple rooms | 1 room already validates every path through the hub, the presence list and replay |
 | Horizontal scaling | A single local process; the external state multiple instances would need is bigger than the whole project |
 | Image and file upload | A different transport channel: uploads belong on HTTP, while ws carries only the pointer that locates what was uploaded |
@@ -239,7 +254,7 @@ decided against it" look the same in the code; only writing them down tells them
 | Name suffixes consider only the members online right now | 2 people with the same name, one leaves and the other reloads | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration. Keeping a name fixed would require accounts |
 | The same person opening 2 tabs counts as 2 members | Multiple tabs in the same browser | There is no trusted source of identity. Merging them would require accounts |
 | The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |
-| History stays in memory only | The server restarts | The minimal prototype needs no persistence layer; a full redraw after every restart is an acceptable degradation |
+| History is retained only for the most recent 200 messages | The conversation outgrows the ring buffer | Keeping the retention bounded is what avoids designing a second pagination protocol |
 | One public room | Always | 1 room is enough to validate the architecture |
 
 1 constraint deserves a prominent place, because both the client and the server depend
