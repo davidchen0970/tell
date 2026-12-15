@@ -26,6 +26,7 @@ import type { Client, ManagedServer, SeededStore } from './support.ts';
 import type { RejectMessage, ServerMessage } from '../../shared/protocol.ts';
 
 const ORIGIN = DEV_SAME_MACHINE_ORIGINS[0] ?? 'http://127.0.0.1:5173';
+const WITNESS_PASSWORD = 'multi-room-passphrase-24680';
 const OWNER = 'owner.e2e@corp.example';
 const GUEST = 'guest.e2e@corp.example';
 const STRANGER = 'stranger.e2e@corp.example';
@@ -58,7 +59,9 @@ async function signIn(address: string): Promise<Client> {
   await client.send('POST', '/verify/request', { address });
   const code = await codeFromLog(server?.logs ?? [], address);
   const confirmed = await client.send('POST', '/verify/confirm', { address, code });
-  assert.deepEqual(confirmed.body, { verified: true }, `sign-in failed for ${address}`);
+  assert.deepEqual(confirmed.body, { verified: true, passwordRequired: true }, `sign-in failed for ${address}`);
+  const withPassword = await client.send('POST', '/account/password', { newPassword: WITNESS_PASSWORD });
+  assert.equal(withPassword.status, 200, `sign-in for ${address} could not finish with a password`);
   return client;
 }
 
@@ -88,7 +91,7 @@ before(async () => {
   );
 
   for (let index = 0; index < 12; index += 1) {
-    tokens.push(seedPersonOn(seeded, `witness${String(index)}@e2e.test`, `10.1.0.${String(index)}`));
+    tokens.push(await seedPersonOn(seeded, `witness${String(index)}@e2e.test`, `10.1.0.${String(index)}`));
   }
 
   const port = await freePort();
@@ -225,7 +228,7 @@ describe('end-to-end: health across rooms', () => {
 
   before(async () => {
     const port = await freePort();
-    quietStore = seededStore(4);
+    quietStore = await seededStore(4);
     quietServer = startServer(port, { DB_PATH: quietStore.dbPath });
     await waitHealthy(quietServer, port);
     quietBase = `http://127.0.0.1:${String(port)}`;

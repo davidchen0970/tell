@@ -27,7 +27,8 @@ npm run dev
 Point 2 different browsers (or 1 normal window plus 1 private window) at
 <http://localhost:5173> and sign in with **2 different mailbox addresses** to see each other's
 messages. The 1st page is signing in: no mail is really sent in development, the code is printed in the
-`npm run dev` terminal output, and after signing in you choose a name once and land on the room list.
+`npm run dev` terminal output; after signing in you set a password, choose a name once, and land on the
+room list - an account without a password cannot enter any room.
 2 windows of the same account are 1 person inside a room.
 
 `npm run dev` starts 2 processes at the same time:

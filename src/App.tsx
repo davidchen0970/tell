@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Chat } from './components/Chat';
 import { Home } from './components/Home';
-import { saveNickname, useSession } from './hooks/useSession';
+import { saveNickname } from './lib/account-api';
+import { useSession } from './hooks/useSession';
 import { handleFromSearch, roomUrl } from './lib/home';
 import { loadIdentity, newTempId, saveIdentity } from './lib/identity';
 
@@ -52,7 +53,7 @@ export default function App() {
     return <main className="flex h-full items-center justify-center bg-zinc-950 text-sm text-zinc-500">讀取中…</main>;
   }
 
-  if (room !== null && session.verified && session.nickname !== null) {
+  if (room !== null && session.verified && session.passwordSet && session.nickname !== null) {
     return (
       <Chat
         identity={{ tempId, name: session.nickname }}

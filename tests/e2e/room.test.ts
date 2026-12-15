@@ -50,6 +50,8 @@ async function answersAt(url: string): Promise<boolean> {
   }
 }
 
+let seedSuffix = 0;
+
 async function devServerCookie(): Promise<string> {
   const dbPath = process.env['DB_PATH'] ?? 'server/data/tell.db';
   let lastError: unknown = null;
@@ -57,7 +59,8 @@ async function devServerCookie(): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const db = openDatabase(dbPath);
     try {
-      return `${SESSION_COOKIE}=${seedPersonOn(db, 'proxy.e2e@corp.example', `test-proxy-${String(Date.now())}`)}`;
+      const runId = `${String(Date.now().toString(36))}${String(seedSuffix += 1)}`;
+      return `${SESSION_COOKIE}=${await seedPersonOn(db, `proxy.${runId}@e2e.test`, `test-proxy-${runId}`)}`;
     } catch (error) {
       lastError = error;
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -98,7 +101,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
   }
 
   before(async () => {
-    store = seededStore();
+    store = await seededStore();
     const port = await freePort();
     wsUrl = `ws://127.0.0.1:${String(port)}${WS_PATH}`;
     server = startServer(port, { DB_PATH: store.dbPath });
@@ -290,7 +293,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
 describe('end-to-end: graceful close', () => {
   it('the client is told the reason before closing, and the line then comes down with 1001', async () => {
     const port = await freePort();
-    const store = seededStore();
+    const store = await seededStore();
     const server = startServer(port, { DB_PATH: store.dbPath });
     try {
       await waitHealthy(server, port);
@@ -319,7 +322,7 @@ describe('end-to-end: restarting with a database attached', () => {
   it('the same epoch is reused and the sequence number keeps counting, and reconnecting replays only the gap', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tell-e2e-'));
     const dbPath = join(dir, 'tell.db');
-    const seeded = seededStore(2);
+    const seeded = await seededStore(2);
     let server: ManagedServer | null = null;
 
     try {
@@ -387,7 +390,7 @@ describe('end-to-end: the verification endpoints', () => {
   let verifyStore: SeededStore | null = null;
 
   before(async () => {
-    verifyStore = seededStore();
+    verifyStore = await seededStore();
     const port = await freePort();
     server = startServer(port, { DB_PATH: verifyStore.dbPath });
     await waitHealthy(server, port);
@@ -447,7 +450,8 @@ describe('end-to-end: the verification endpoints', () => {
     const code = await codeFromLogs('reader.e2e@corp.example');
     const confirmed = await post('/verify/confirm', { address: 'reader.e2e@corp.example', code });
     assert.equal(confirmed.status, 200);
-    assert.deepEqual(JSON.parse(confirmed.body), { verified: true });
+    assert.deepEqual(JSON.parse(confirmed.body), { verified: true, passwordRequired: true },
+      'a mailbox that has never set a password is told so, because nothing else will let it into a room');
 
     const again = await post('/verify/confirm', { address: 'reader.e2e@corp.example', code });
     assert.equal(again.status, 403);
@@ -512,7 +516,7 @@ describe('end-to-end: the verification endpoints', () => {
 
 describe('end-to-end: the server survives a database that will not accept a write', () => {
   it('a lock held past the busy timeout costs 1 announcement, not every connection', async () => {
-    const store = seededStore(2);
+    const store = await seededStore(2);
     const port = await freePort();
     const server = startServer(port, { DB_PATH: store.dbPath });
     const url = `ws://127.0.0.1:${String(port)}${WS_PATH}`;
@@ -558,7 +562,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
   let credentialStore: SeededStore | null = null;
 
   before(async () => {
-    credentialStore = seededStore();
+    credentialStore = await seededStore();
     const port = await freePort();
     server = startServer(port, { DB_PATH: credentialStore.dbPath });
     await waitHealthy(server, port);
@@ -612,6 +616,22 @@ describe('end-to-end: signing in is the only way into any room', () => {
     return cookie.split(';')[0] ?? '';
   }
 
+  async function setPasswordWith(cookie: string, password: string): Promise<Response> {
+    return fetch(`${base}/account/password`, {
+      method: 'POST',
+      headers: { cookie, origin: 'http://localhost:5173', 'content-type': 'application/json' },
+      body: JSON.stringify({ newPassword: password }),
+      signal: AbortSignal.timeout(5000),
+    });
+  }
+
+  async function codeSignInWithPassword(address: string): Promise<string> {
+    const cookie = await cookieFor(address);
+    const set = await setPasswordWith(cookie, 'credential-suite-24680');
+    assert.equal(set.status, 200, `${address} could not set its password`);
+    return cookie;
+  }
+
   async function health(): Promise<{ members: number; connections: number }> {
     const response = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) });
     return (await response.json()) as { members: number; connections: number };
@@ -633,7 +653,7 @@ describe('end-to-end: signing in is the only way into any room', () => {
 
   it('2 connections of the same account are only 1 person in the room', async () => {
     const address = 'twotabs@corp.example';
-    const cookie = await cookieFor(address);
+    const cookie = await codeSignInWithPassword(address);
     const watcher = new RoomClient(wsUrl, undefined, { cookie: String(credentialStore?.cookie(0)) });
     await watcher.hello('t_watch', `旁觀者${tag('v')}`);
 
@@ -668,11 +688,11 @@ describe('end-to-end: signing in is the only way into any room', () => {
 
   it('signing out closes the room, rather than downgrading the same connection to anonymous', async () => {
     const address = 'signout@corp.example';
-    const cookie = await cookieFor(address);
+    const cookie = await codeSignInWithPassword(address);
 
     const checking = await ask('/verify/session', 'GET', cookie);
     assert.equal(checking.status, 200);
-    assert.deepEqual(await checking.json(), { verified: true, passwordSet: false, role: 'member', nickname: null });
+    assert.deepEqual(await checking.json(), { verified: true, passwordSet: true, role: 'member', nickname: null });
 
     const signedOut = await ask('/verify/session', 'DELETE', cookie);
     assert.equal(signedOut.status, 204);
@@ -704,6 +724,32 @@ describe('end-to-end: signing in is the only way into any room', () => {
     assert.ok(welcomeFrame !== null && welcomeFrame.type === 'welcome', 'a seeded credential still opens the door');
     assert.equal(welcomeFrame.self.name, name, 'an account without a nickname is still named by its hello');
     joiner.close();
+  });
+
+  it('an account that never set a password is refused at both doors, and setting 1 opens both', async () => {
+    const address = `passwordless${tag('p')}@corp.example`;
+    const cookie = await cookieFor(address);
+
+    const listed = await ask('/rooms', 'GET', cookie);
+    assert.equal(listed.status, 403, 'the room list is the door the home page knocks on first');
+    assert.deepEqual(await listed.json(), { ok: false, reason: 'password_required' });
+
+    assert.equal(await refuse(cookie), 'password_required',
+      'the real-time door must refuse the same account for the same reason');
+
+    const set = await setPasswordWith(cookie, 'first-passphrase-24680');
+    assert.equal(set.status, 200);
+
+    const after = await ask('/rooms', 'GET', cookie);
+    assert.equal(after.status, 200, 'setting a password is the only thing that changed');
+
+    const admitted = new RoomClient(wsUrl, undefined, { cookie });
+    await admitted.open();
+    void admitted.hello('t_password_door', '剛設好密碼的人');
+    const welcome = await admitted.waitFor((frame) => frame.type === 'welcome');
+    assert.ok(welcome !== null && welcome.type === 'welcome',
+      'the same credential that was refused is now admitted');
+    admitted.close();
   });
 
   it('the credential endpoints enforce the origin allowlist too, so a cross-site request gets nothing in', async () => {

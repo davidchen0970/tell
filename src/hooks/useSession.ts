@@ -59,21 +59,3 @@ export function useSession(watch: boolean): SessionInfo & { refresh: () => void 
 
   return { ...info, refresh };
 }
-
-export async function saveNickname(name: string): Promise<{ ok: boolean; nickname: string | null; reason: string | null }> {
-  try {
-    const response = await fetch(ACCOUNT_NICKNAME_PATH, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name }),
-    });
-    const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-    return {
-      ok: response.ok,
-      nickname: typeof body?.['nickname'] === 'string' ? body['nickname'] : null,
-      reason: typeof body?.['reason'] === 'string' ? body['reason'] : null,
-    };
-  } catch {
-    return { ok: false, nickname: null, reason: 'network' };
-  }
-}

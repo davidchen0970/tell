@@ -12,13 +12,14 @@ export interface RoomCard {
   pendingInvites: string[] | null;
 }
 
-export type HomeStage = 'signing-in' | 'naming' | 'rooms' | 'loading';
+export type HomeStage = 'signing-in' | 'setting-password' | 'naming' | 'rooms' | 'loading';
 
 export type RoomAction = 'enter' | 'leave' | 'deactivate' | 'reactivate' | 'rename' | 'invites';
 
 export interface SessionFacts {
   loading: boolean;
   verified: boolean;
+  passwordSet: boolean;
   nickname: string | null;
 }
 
@@ -28,6 +29,9 @@ export function homeStage(facts: SessionFacts): HomeStage {
   }
   if (!facts.verified) {
     return 'signing-in';
+  }
+  if (!facts.passwordSet) {
+    return 'setting-password';
   }
   return facts.nickname === null || facts.nickname.length === 0 ? 'naming' : 'rooms';
 }

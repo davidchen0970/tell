@@ -25,6 +25,7 @@ let base = '';
 let wsBase = '';
 
 const signedIn = new Map<string, Client>();
+const SEED_PASSWORD = 'room-api-passphrase-24680';
 
 async function signIn(address: string): Promise<Client> {
   const known = signedIn.get(address);
@@ -35,7 +36,10 @@ async function signIn(address: string): Promise<Client> {
   await client.send('POST', '/verify/request', { address });
   const code = await codeFromLog(server?.logs ?? [], address);
   const confirmed = await client.send('POST', '/verify/confirm', { address, code });
-  assert.deepEqual(confirmed.body, { verified: true }, `sign-in failed for ${address}`);
+  assert.deepEqual(confirmed.body, { verified: true, passwordRequired: true }, `sign-in failed for ${address}`);
+
+  const withPassword = await client.send('POST', '/account/password', { newPassword: SEED_PASSWORD });
+  assert.equal(withPassword.status, 200, `the seed account ${address} could not get a password`);
   signedIn.set(address, client);
   return client;
 }

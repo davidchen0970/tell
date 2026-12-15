@@ -152,6 +152,9 @@ function admit(handle: string, address: string | null): { ok: true } | { ok: fal
   if (address === null) {
     return { ok: false, reason: 'sign_in_required' };
   }
+  if (accounts.view(address)?.hasPassword !== true) {
+    return { ok: false, reason: 'password_required' };
+  }
   const outcome = rooms.canJoin(handle, address);
   if (outcome.ok) {
     guarded(`記錄到訪（房間 ${handle}）`, () => rooms.join(handle, address));
@@ -473,6 +476,10 @@ async function handleRooms(
     return true;
   }
   const address = record.address;
+  if (accounts.view(address)?.hasPassword !== true) {
+    sendJson(res, 403, { ok: false, reason: 'password_required' });
+    return true;
+  }
 
   if (wantsList) {
     sendJson(res, 200, {
@@ -664,7 +671,10 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
       'content-type': 'application/json',
       'set-cookie': issueSessionCookie(token, SESSION_TTL_MS / 1000, COOKIE_OPTIONS),
     });
-    res.end(JSON.stringify({ verified: true }));
+    res.end(JSON.stringify({
+      verified: true,
+      passwordRequired: accounts.view(parsed.value.address)?.hasPassword !== true,
+    }));
     return;
   }
 

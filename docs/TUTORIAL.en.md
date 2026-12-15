@@ -118,8 +118,10 @@ that process was still using the old value.
 Opening <http://127.0.0.1:5173> shows the sign-in page and no room list at all - the list belongs to
 the account, so no sign-in means no list. Nothing is really mailed in development: press "sign in with
 a code" and the code is printed in the `npm run dev` terminal output, on the line naming your address.
-After signing in you choose a name once (it belongs to the account, so another browser shows the same
-name) and only then comes the room list.
+After signing in you set a password (the code only activates the account; the password is what you use
+every day), then choose a name once (it belongs to the account, so another browser shows the same name), and
+only then comes the room list. The server is what asks for that order: an account without a password cannot
+enter any room, so the home page renders the password form first.
 
 Seeing "each other" takes **2 different mailbox addresses**: 2 tabs of the same account are 1 person
 inside the room.
@@ -159,8 +161,9 @@ To skip it and go straight to a room, put the query parameter on the address:
 account starts in.
 
 Opening a protocol address without signing in answers 1 `error` frame with `sign_in_required` and then
-closes with code 1008, while a handle that does not exist answers `room_not_found`. Those 2 codes mean
-2 different things, and the end-to-end suite walks both paths instead of leaving them inferred.
+closes with code 1008; a live credential whose account has no password answers `password_required`, and a
+handle that does not exist answers `room_not_found`. Those 3 codes mean 3 different things, and the
+end-to-end suite walks all 3 paths instead of leaving them inferred.
 
 ## 4. Walking through account verification by hand
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { accountReasonLabel } from '../src/lib/account-api';
 import { describe, it } from 'node:test';
 import {
   homeStage,
@@ -25,17 +26,33 @@ function card(overrides: Partial<RoomCard> = {}): RoomCard {
 
 describe('the 1 question the home page answers first', () => {
   it('shows nothing until the session is known, because a flash of the wrong page is worse', () => {
-    assert.equal(homeStage({ loading: true, verified: false, nickname: null }), 'loading');
+    assert.equal(homeStage({ loading: true, verified: false, passwordSet: false, nickname: null }), 'loading');
   });
 
   it('asks a person who is not signed in to sign in, and offers no room list', () => {
-    assert.equal(homeStage({ loading: false, verified: false, nickname: '已有名字但沒登入' }), 'signing-in');
+    assert.equal(
+      homeStage({ loading: false, verified: false, passwordSet: true, nickname: '已有名字但沒登入' }),
+      'signing-in',
+      'a name on the account does not substitute for signing in on this browser',
+    );
   });
 
   it('asks for a name once, after signing in, before showing any room', () => {
-    assert.equal(homeStage({ loading: false, verified: true, nickname: null }), 'naming');
-    assert.equal(homeStage({ loading: false, verified: true, nickname: '' }), 'naming');
-    assert.equal(homeStage({ loading: false, verified: true, nickname: '老張' }), 'rooms');
+    assert.equal(homeStage({ loading: false, verified: true, passwordSet: true, nickname: null }), 'naming');
+    assert.equal(homeStage({ loading: false, verified: true, passwordSet: true, nickname: '' }), 'naming');
+    assert.equal(homeStage({ loading: false, verified: true, passwordSet: true, nickname: '老張' }), 'rooms');
+  });
+
+  it('asks for a password before anything else, because no room will take the account without one', () => {
+    assert.equal(
+      homeStage({ loading: false, verified: true, passwordSet: false, nickname: '老張' }),
+      'setting-password',
+      'having a name must not skip the password step - the server refuses the room anyway',
+    );
+    assert.equal(
+      homeStage({ loading: false, verified: true, passwordSet: false, nickname: null }),
+      'setting-password',
+    );
   });
 });
 
@@ -95,5 +112,24 @@ describe('the list body a server answers with, read defensively', () => {
     assert.equal(roomUrl('a-b_c', '/chat'), '/chat?room=a-b_c', 'a real handle is base64url, so it needs nothing');
     assert.equal(roomUrl('a b', '/'), '/?room=a+b', 'a name with a space still round-trips: the query encodes it');
     assert.equal(handleFromSearch(new URL(roomUrl('a b', '/'), 'http://x').search), 'a b');
+  });
+});
+
+describe('the account step tells the person what went wrong in their language', () => {
+  it('labels every reason the account endpoints can answer, so no raw code reaches the page', () => {
+    for (const reason of ['weak_password', 'invalid_credentials', 'invalid_request', 'forbidden', 'password_required']) {
+      const label = accountReasonLabel(reason);
+      assert.notEqual(label, reason, `${reason} would be shown to the person as-is`);
+      assert.equal(label.length > 0, true);
+    }
+  });
+
+  it('keeps an unknown reason visible instead of inventing a reassuring sentence', () => {
+    assert.equal(accountReasonLabel('something_new'), 'something_new');
+    assert.equal(accountReasonLabel(null), '動作沒有成功');
+  });
+
+  it('separates the account vocabulary from the room vocabulary', () => {
+    assert.equal(accountReasonLabel('password_required'), '這個帳號還沒有密碼，先設定密碼才能使用');
   });
 });

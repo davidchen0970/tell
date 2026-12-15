@@ -369,6 +369,38 @@ end-to-end suites now **write the credential into the database the server is abo
 loosening a rate limit or leaving a test-only back door. The verification flow keeps its own end-to-end
 coverage.
 
+### A password is mandatory, and the door is the room rather than the verification step
+
+The `passwordSet` field has been in the responses since accounts landed, but nothing anywhere enforced the
+"somewhere you must set a password" sentence: an account that had only ever used a code got a credential,
+read its own session state, chose a nickname, and was then admitted as an ordinary account. The documents
+described 2 account states; the database held 3.
+
+Landing the rule offered 2 places to put it: the verification flow (force a password as soon as the code
+passes) or the room door (no password, no entry). The door won. That 1 verification step means exactly 1
+thing - "this mailbox address is yours" - and bundling a password into the same request means the half most
+likely to fail (a password too weak, refused) teaches the person that mailbox verification is unreliable,
+which is the last path that should end in that conclusion. At the door, the verification answer stays
+simple and the interface merely learns 1 more fact, "a password is still missing", and decides what to
+render.
+
+Ordering the steps in the interface is not enough on its own: an interface can be walked around by calling
+an endpoint directly or by opening a connection from another entry point, and the standing rule here is that
+the server says no. So both doors report the same code, `password_required`, and it is in
+`TERMINAL_REJECT_CODES` - asking again does not change the answer, so a client takes the person to set a
+password instead of reconnecting.
+
+The 2 costs, both written down:
+
+* An existing account is refused the next time it arrives. Accounts activated by code before this rule and
+  never given a password (including the ones a development database still holds) cannot enter any room until
+  they set 1. The home page puts that step before choosing a name, so a refused person sees a form rather
+  than an error message.
+* 1 condition enforced by 2 doors can drift. What holds them together is 1 end-to-end case that takes the
+  same passwordless credential to the real-time connection and to a room endpoint, requires both to refuse,
+  and requires both to admit after the password is set. A suite that tests only 1 door keeps passing while
+  the other one is broken.
+
 ### A too-long room name is refused, not shortened
 
 Member names use "cut it down if it is too long", because a nickname is a display label and a shorter

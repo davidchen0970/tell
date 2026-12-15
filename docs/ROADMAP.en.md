@@ -42,18 +42,18 @@ this file is filed by shelf life, and the semantics of protocol fields do not li
 This section used to be labelled "not implemented", which stopped being true, so it now states the
 status item by item.
 
-**Implemented and tested**: items 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 14. That covers creating and
-deactivating rooms with invitations (data kept), the 3 admission modes, caps with their refusal codes,
-showing the reason inside a room before removing people, 1 sequence and 1 restart token per room,
-exporting the old history before rebuilding, signing in as the door to every room (a broken credential,
-a signed-out one and no credential all answer `sign_in_required`), the nickname carried by the account,
-and the home page itself. The quick start and tutorial passages that promised "open 2 tabs and you will
-see each other" now say "2 different mailbox addresses".
+**Implemented and tested**: all 14 items. That covers creating and deactivating rooms with invitations
+(data kept), the 3 admission modes, caps with their refusal codes, showing the reason inside a room before
+removing people, 1 sequence and 1 restart token per room, exporting the old history before rebuilding,
+signing in as the door to every room (a broken credential, a signed-out one and no credential all answer
+`sign_in_required`), the nickname carried by the account, and the home page itself. Item 3's "public or
+private" is realised by the 3 values of item 7. The quick start and tutorial passages that promised "open
+2 tabs and you will see each other" now say "2 different mailbox addresses".
 
-**1 item remains**: the forced conversion inside item 1 - "an existing verified account has to set a
-password the next time it signs in with a code" is not enforced, so an account that is verified but has
-no password still gets by on codes alone and the 3 account states still coexist. Until that is done,
-part of the account decision is still only written down.
+**The forced conversion in item 1 has landed, at the room door**: an account with no password is answered
+`password_required` by the real-time connection and by the room endpoints, so the 3 account states collapse
+into 2. The cost is recorded in DECISIONS - an account activated by code before this rule, never given a
+password (including the ones this development machine still holds), has to set 1 before it can enter a room.
 
 1. Accounts with passwords: the password is the everyday login, the one-time code retreats to
    activation and reset. An existing verified account has to set a password the next time it

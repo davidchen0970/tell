@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NAME_MAX_LENGTH, ROOM_NAME_MAX_LENGTH, ROOM_VISIBILITIES } from '../../shared/protocol';
+import { NAME_MAX_LENGTH, PASSWORD_MIN_LENGTH, ROOM_NAME_MAX_LENGTH, ROOM_VISIBILITIES } from '../../shared/protocol';
 import type { RoomVisibility } from '../../shared/protocol';
 import { countChars, parseNickname, parseRoomName } from '../../shared/validate';
-import { saveNickname, useSession } from '../hooks/useSession';
+import { useSession } from '../hooks/useSession';
+import { accountReasonLabel, saveNickname, setPassword } from '../lib/account-api';
 import { parseRoomLists, roomActions, roomLabel, roomUrl } from '../lib/home';
 import { reasonLabel } from '../lib/rooms-api';
 import type { RoomCard } from '../lib/home';
@@ -162,6 +163,8 @@ export function Home() {
   const [myRooms, setMyRooms] = useState<RoomCard[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
+  const [passwordDraft, setPasswordDraft] = useState('');
+  const [passwordTwice, setPasswordTwice] = useState('');
   const [createName, setCreateName] = useState('');
   const [createVisibility, setCreateVisibility] = useState<RoomVisibility>('public');
   const [joinHandle, setJoinHandle] = useState('');
@@ -215,6 +218,57 @@ export function Home() {
             session.refresh();
           }}
         />
+      ) : !session.passwordSet ? (
+        <section className={cardClass}>
+          <h2 className="text-lg font-semibold">設定密碼</h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            驗證碼是用來啟用帳號的。設好密碼之後，日常就用密碼登入；還沒設密碼的帳號進不了任何房間。
+          </p>
+          <label className={`${labelClass} mt-4`} htmlFor="new-password">
+            新密碼
+          </label>
+          <input
+            id="new-password"
+            type="password"
+            autoFocus
+            value={passwordDraft}
+            onChange={(event) => setPasswordDraft(event.target.value)}
+            className={inputClass}
+          />
+          <label className={`${labelClass} mt-3`} htmlFor="new-password-twice">
+            再輸入 1 次
+          </label>
+          <input
+            id="new-password-twice"
+            type="password"
+            value={passwordTwice}
+            onChange={(event) => setPasswordTwice(event.target.value)}
+            className={inputClass}
+          />
+          <p className="mt-2 text-xs text-zinc-500">
+            {passwordDraft.length === 0
+              ? ''
+              : passwordDraft !== passwordTwice
+                ? '2 次輸入的密碼不一樣'
+                : `長度 ${String(passwordDraft.length)}，至少 ${String(PASSWORD_MIN_LENGTH)} 個字元`}
+          </p>
+          <button
+            type="button"
+            disabled={passwordDraft.length === 0 || passwordDraft !== passwordTwice}
+            onClick={() => {
+              void setPassword(passwordDraft).then((done) => {
+                if (!done.ok) {
+                  setError(accountReasonLabel(done.reason));
+                  return;
+                }
+                session.refresh();
+              });
+            }}
+            className={`${primaryClass} mt-4 w-full rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:bg-zinc-700`}
+          >
+            設定密碼並繼續
+          </button>
+        </section>
       ) : session.nickname === null ? (
         <section className={cardClass}>
           <h2 className="text-lg font-semibold">取 1 個名字</h2>
@@ -245,7 +299,7 @@ export function Home() {
               void (checkedName.ok
                 ? saveNickname(checkedName.value).then((done) => {
                     if (!done.ok) {
-                      setError(reasonLabel(done.reason));
+                      setError(accountReasonLabel(done.reason));
                       return;
                     }
                     session.refresh();

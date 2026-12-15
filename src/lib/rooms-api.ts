@@ -53,7 +53,6 @@ async function call(path: string, init: RequestInit = {}): Promise<Reply> {
   const text = await response.text();
   const type = response.headers.get('content-type') ?? '';
   if (text.length > 0 && !JSON_CONTENT_TYPE.test(type)) {
-    // 開發代理沒轉發時會拿到頁面 HTML，那 1 定不是「連不到」，說謊的錯誤訊息會把人帶去錯方向。
     return { ok: false, status: response.status, body: null, reason: 'unexpected_answer' };
   }
 

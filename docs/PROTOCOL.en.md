@@ -101,7 +101,7 @@ testability of that state machine is the most valuable thing in the client.
 | Endpoint | Request | Response |
 | :--- | :--- | :--- |
 | `POST /verify/request` | `{"address": "..."}` | `202` with an empty body whenever the address shape is valid, whether or not this address asked before |
-| `POST /verify/confirm` | `{"address": "...", "code": "..."}` | `200 {"verified": true}` on success, otherwise `403 {"verified": false, "reason": ...}` |
+| `POST /verify/confirm` | `{"address": "...", "code": "..."}` | `200 {"verified": true, "passwordRequired": bool}` on success, otherwise `403 {"verified": false, "reason": ...}` |
 
 The life of a code: 6 digits from a cryptographically strong source, **only its hash is
 stored**, valid for 10 minutes, single use, one live code per address at a time (requesting
@@ -134,9 +134,10 @@ days.
 | `GET /verify/session` | none | `200 {"verified": true, "passwordSet": bool, "role": "member" \| "admin", "nickname": string \| null}` with a live credential; `200 {"verified": false}` with none or an expired one |
 | `DELETE /verify/session` | none | always `204`, and the cookie expires; asking without a credential gives the same answer |
 
-`POST /verify/confirm` adds 1 `Set-Cookie` on success and its body does not change. These 3
-endpoints share the origin allowlist and method checks of the verification endpoints; the
-rules are in the previous section.
+`POST /verify/confirm` adds 1 `Set-Cookie` on success and 1 more field, `passwordRequired`: it is the
+only thing the interface uses to decide whether the next step is "set a password", because an account
+without one cannot enter any room (see "Room endpoints (HTTP)"). These 3 endpoints share the origin
+allowlist and method checks of the verification endpoints; the rules are in the previous section.
 
 The credential is stored hashed too: what goes out is 32 random bytes, what lands in the
 database is their SHA-256. A leaked backup buys no usable sign-in state, which is the same
@@ -195,7 +196,9 @@ request to fail.
 
 All 8 endpoints require a valid credential; without one every answer is
 `403 {"ok": false, "reason": "forbidden"}` - a person who is not signed in sees no room list at all,
-which follows directly from the home page being the sign-in page too.
+which follows directly from the home page being the sign-in page too. With a live credential whose account
+has no password yet, the same 8 answer `403 {"ok": false, "reason": "password_required"}`, which is the same
+code the real-time connection reports for the same condition.
 
 | Endpoint | Request | Response |
 | :--- | :--- | :--- |
@@ -254,8 +257,9 @@ Client                                          Server
 | `not_invited` | the room is open to its named list only | stop retrying |
 | `room_full` | the room already holds 50 people | stop retrying; the seat is checked on entry, so nobody inside is pushed out |
 | `sign_in_required` | this room requires signing in first | stop retrying |
+| `password_required` | the credential is live but the account has no password yet | stop retrying; take the person to set a password, after which the same credential gets in |
 
-Those 5 codes differ from `rate_limited` or `text_too_long` in 1 way: **asking again does not
+Those 6 codes differ from `rate_limited` or `text_too_long` in 1 way: **asking again does not
 change the answer**. The client therefore parks in a "refused" state and shows the reason instead of
 reconnecting forever. That list lives in `TERMINAL_REJECT_CODES`, so a client does not keep its own
 copy of it.
@@ -274,6 +278,13 @@ answered with `sign_in_required`. A broken credential, a signed-out one and no c
 the same answer, so the interface cannot - and should not - tell those 3 apart. The `?room=` default is
 still the system room, but that now only decides "which room if none was picked"; it is no longer a door
 that opens without a credential.
+
+**The account also needs a password**: a connection made by an account that verified by code and never set
+a password is refused with `password_required`. The contract of that 1 verification step has not changed -
+the code still only proves the mailbox address is yours, and passing it still issues a credential. What
+changed is what a credential can buy: it can read your own session state and set a password, but it cannot
+enter a room. Why the enforcement sits at the room rather than in verification, and what that costs, is in
+[DECISIONS](DECISIONS.en.md).
 
 ## Reconnect and history replay
 

@@ -46,31 +46,45 @@ export interface SeededStore {
 }
 
 const SEED_CODE = '424242';
+export const SEED_PASSWORD = 'seed-passphrase-24680';
 
-export function seedPersonOn(db: ReturnType<typeof openDatabase>, address: string, sourceId = '127.0.0.1'): string {
+export async function seedPersonOn(
+  db: ReturnType<typeof openDatabase>,
+  address: string,
+  sourceId = '127.0.0.1',
+): Promise<string> {
   const accounts = openAccounts(db, {
     mailer: { send: async () => undefined },
     newCode: () => SEED_CODE,
   });
+
   const requested = accounts.request(address, sourceId);
   if (!requested.ok) {
-    throw new Error(`the seed account ${address} could not request a code: ${JSON.stringify(requested)}`);
+    throw new Error(
+      `the seed account ${address} could not request a code: ${JSON.stringify(requested)}. `
+      + 'Seeding uses an address nobody else asks for, so a refusal here means this address was used '
+      + 'before: give the seed a fresh address rather than loosening the limiter.',
+    );
   }
   const confirmed = accounts.confirm(address, SEED_CODE);
   if (!confirmed.ok) {
     throw new Error(`the seed account ${address} could not be confirmed: ${JSON.stringify(confirmed)}`);
   }
+  const set = await accounts.setPassword(address, SEED_PASSWORD);
+  if (!set.ok) {
+    throw new Error(`the seed account ${address} could not get a password: ${JSON.stringify(set)}`);
+  }
   return openSessions(db).issue(address);
 }
 
-export function seededStore(people = 40): SeededStore {
+export async function seededStore(people = 40): Promise<SeededStore> {
   const directory = mkdtempSync(join(tmpdir(), 'tell-e2e-store-'));
   const dbPath = join(directory, 'tell.db');
   const db = openDatabase(dbPath);
   const tokens: string[] = [];
 
   for (let index = 0; index < people; index += 1) {
-    tokens.push(seedPersonOn(db, `seed${String(index)}@e2e.test`, `10.0.${String(index >> 7)}.${String(index & 127)}`));
+    tokens.push(await seedPersonOn(db, `seed${String(index)}@e2e.test`, `10.0.${String(index >> 7)}.${String(index & 127)}`));
   }
   db.close();
 

@@ -361,7 +361,9 @@ describe('end-to-end: the nickname belongs to the account', () => {
     await client.send('POST', '/verify/request', { address });
     const code = await codeFromLog(nicknameServer?.logs ?? [], address);
     const confirmed = await client.send('POST', '/verify/confirm', { address, code });
-    assert.deepEqual(confirmed.body, { verified: true });
+    assert.deepEqual(confirmed.body, { verified: true, passwordRequired: true });
+    const withPassword = await client.send('POST', '/account/password', { newPassword: 'nickname-suite-24680' });
+    assert.equal(withPassword.status, 200, `${address} could not set its seed password`);
     return client;
   }
 

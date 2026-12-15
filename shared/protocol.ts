@@ -113,7 +113,8 @@ export type RejectCode =
   | 'room_deactivated'
   | 'not_invited'
   | 'room_full'
-  | 'sign_in_required';
+  | 'sign_in_required'
+  | 'password_required';
 
 export interface Member {
   id: MemberId;
@@ -296,9 +297,11 @@ export const REJECT_LABEL: Record<RejectCode, string> = {
   not_invited: '這個房間只開放給受邀的人',
   room_full: '這個房間已經滿了',
   sign_in_required: '這個房間要先登入才能進入',
+  password_required: '這個帳號還沒有密碼，先設定密碼才能使用',
 };
 
 export const TERMINAL_REJECT_CODES: RejectCode[] = [
+  'password_required',
   'room_not_found',
   'room_deactivated',
   'not_invited',
