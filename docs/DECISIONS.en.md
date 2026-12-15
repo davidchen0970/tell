@@ -242,6 +242,25 @@ Design judgements land in this file, in PROTOCOL.en.md and in the commit message
 Comments forking away from the code is worse than no comments, because the reader cannot
 tell which of the two is true.
 
+### Tool output and CI speak English, and so do test titles
+
+The language boundary follows who reads a thing, not who wrote it. Anything read top to
+bottom in a terminal or a CI log is English: commit messages, the CI configuration, what the
+checkers say in their own voice, and test titles. Anything read as a specification or as
+product content stays Traditional Chinese: the 5 product documents, the product's own output
+(the join announcement, the rejection labels), and the data inside tests (member names,
+message texts, the log patterns a test parses).
+
+A test title is the least intuitive item on that boundary: it is a specification that gets
+printed in rows in the CI log. With titles in English, the role of "the Chinese
+specification" moves to the documents, and the Chinese left inside a test file is data, not
+narration.
+
+The price, stated plainly: when a checker catches a Chinese term, the log shows an escaped
+code point rather than the word, because the log as a whole has to stay ASCII. To read the
+original, put `TELL_TEXT_UNICODE=1` in the environment and run the same command. That second
+reading is for the person editing the line, not for CI.
+
 ### Every kind of information has 1 home, and documents cite no commit hashes
 
 State lives only in STATUS.en.md, protocol meaning only in PROTOCOL.en.md, everywhere
@@ -328,6 +347,7 @@ decided against it" look the same in the code; only writing them down tells them
 | A new verification does not invalidate credentials on other devices | A mailbox is briefly in someone else's hands and then taken back | Turning a new verification into a kick-everyone-out event pretends it is a password reset. Real revocation needs a "which devices do I have" list with controls, which is 1 feature rather than 1 flag |
 | Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header and degrades to an anonymous connection when it does not, with no error. There is no real browser here to test that half; the end-to-end suite can only prove the server side is correct |
 | The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |
+| Chinese still reaches the CI log | An end-to-end failure prints the server's own log, or an assertion diff carries Chinese data | That is product output and test data; translating it would mean changing the wording a user sees. Converging it needs bilingual product text first |
 | History is retained only for the most recent 200 messages | The conversation outgrows the ring buffer | Keeping the retention bounded is what avoids designing a second pagination protocol |
 | One public room | Always | 1 room is enough to validate the architecture |
 | Source-based rate limiting stops working behind a reverse proxy | Deployed behind a reverse proxy | Doing it right means naming which proxy is trusted and forwarding the real source; a half version only buys false confidence |

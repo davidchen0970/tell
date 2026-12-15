@@ -12,13 +12,13 @@ concurrency:
 
 jobs:
   commits:
-    name: 提交訊息
+    name: Commit messages
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: 決定檢查範圍
+      - name: Resolve the commit range
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
@@ -35,7 +35,7 @@ jobs:
       - run: node scripts/check-commits.mjs
 
   unit:
-    name: 型別檢查與單元測試
+    name: Typecheck and unit tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +49,7 @@ jobs:
       - run: npm test
 
   e2e:
-    name: 端到端
+    name: End-to-end
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,7 +61,7 @@ jobs:
       - run: npm run test:e2e
 
   e2e-proxy:
-    name: 端到端（經 Vite 代理）
+    name: End-to-end through the Vite proxy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
           node-version: '24.x'
           cache: npm
       - run: npm ci
-      - name: 起開發伺服器與伺服端
+      - name: Start the dev server and the server
         run: |
           npm run dev:web > /tmp/dev-web.log 2>&1 &
           npm run dev:server > /tmp/dev-server.log 2>&1 &
@@ -80,17 +80,17 @@ jobs:
             fi
             sleep 1
           done
-          echo '開發伺服器未在 40 秒內就緒' >&2
+          echo 'Dev server not ready within 40 seconds' >&2
           cat /tmp/dev-web.log /tmp/dev-server.log >&2
           exit 1
-      - name: 端到端，且代理那條不得跳過
+      - name: End-to-end, the proxy case must not skip
         run: TELL_E2E_REQUIRE_PROXY=1 npm run test:e2e
-      - name: 收尾
+      - name: Tear down
         if: always()
         run: pkill -f 'vite|tsx watch' || true
 
   build:
-    name: 前端打包
+    name: Client bundle
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

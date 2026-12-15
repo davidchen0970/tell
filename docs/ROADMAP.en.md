@@ -121,8 +121,3 @@ Ordered by "leaving this out makes the 2 sections above harder":
    that prints the code to stdout, and asking for another transport refuses to start rather
    than pretending. Wiring a provider is its own piece of work: credentials, retries, and
    what "failed" means once the code is already stored.
-10. **The contributing guide exists in 1 language only.** `docs/CONTRIBUTING.md` is written in
-   English, and what it documents is the rule that every product document has 2 copies - the
-   rule is stated in a language it does not itself follow. Choose 1 of 2: add a Chinese copy,
-   or scope the bilingual promise explicitly to the product documents and say so at the top of
-   the guide.

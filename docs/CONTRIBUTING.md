@@ -53,6 +53,26 @@ Tests are titled in Chinese and stay that way. An English message refers to them
 their behaviour and their file, for example "the layering invariant in
 `tests/protocol.test.ts`".
 
+## Which language, where
+
+The boundary follows who reads the text, not who wrote it.
+
+| Where | Language | Why |
+| :--- | :--- | :--- |
+| Commit messages | English, ASCII | a message is read by tools and by people who will never open a Chinese document |
+| CI configuration | English, ASCII | the job list and the step list are log lines |
+| What a checker says | English template, ASCII output | the checker speaks in the log, and the log has to stay machine-readable |
+| Test titles and failure messages | English | a title is a specification printed in rows in the CI log |
+| The 5 product documents | Chinese, with a derived English copy | they are the specification people read |
+| Product output | Chinese | join announcements, rejection labels, the development mailer line - this is what a user sees |
+| Test data | Chinese | member names, message texts, the log patterns a test parses |
+
+Two consequences are worth saying out loud. A checker that catches a Chinese term prints it as
+an escaped code point, because the log as a whole guarantees ASCII; `TELL_TEXT_UNICODE=1` runs
+the same command with the original characters for the person editing that line. And with test
+titles in English, "the Chinese specification" is carried by the documents, not by the test
+files - the Chinese left inside a test is data, not narration.
+
 ## Documentation language
 
 The Chinese files are the source of truth. Every `*.en.md` file is a derived work and

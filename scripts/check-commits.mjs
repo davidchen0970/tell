@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { emit } from './ascii.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 
@@ -10,8 +11,12 @@ const BODY_MAX = 78;
 const DEFAULT_RANGE = 'HEAD~1..HEAD';
 const COMMIT_TRAILER = /^#[ \t]*------------------------ >8 ------------------------/;
 
-const WHY_ASCII =
-  '提交訊息一律用英文。要引用畫面文案時寫識別符（例如 server_closing、invalid_name），不要貼原文；只有這 1 條死規則能讓語言檢查不必每次靠人判斷場合。';
+const TYPES = 'feat fix docs test chore refactor perf build ci revert';
+
+const WHY_ASCII
+  = 'commit messages are English only. To refer to on-screen text, name the identifier '
+  + '(server_closing, invalid_name) rather than quoting it; 1 dead rule beats deciding the '
+  + 'language again on every message.';
 
 function stripComments(raw) {
   const lines = [];
@@ -35,7 +40,7 @@ function inspect(lines, label) {
   const report = (rule, detail, why) => findings.push({ label, rule, detail, why });
 
   if (lines.length === 0) {
-    report('空訊息', label, '提交訊息不能是空的');
+    report('empty message', label, 'a commit message cannot be empty');
     return findings;
   }
 
@@ -44,33 +49,49 @@ function inspect(lines, label) {
 
   const odd = [...new Set([...subject, ...body.join('\n')].filter((char) => char.charCodeAt(0) > 127))];
   if (odd.length > 0) {
-    report('非英文內容', `${odd.slice(0, 8).join(' ')}${odd.length > 8 ? ` …共 ${String(odd.length)} 字` : ''}`, WHY_ASCII);
+    report(
+      'non-ASCII content',
+      `${odd.slice(0, 8).join(' ')}${odd.length > 8 ? ` ... ${String(odd.length)} distinct` : ''}`,
+      WHY_ASCII,
+    );
   }
 
   if (!SUBJECT.test(subject)) {
     report(
-      '標題格式',
+      'subject format',
       subject,
-      '標題要寫 `<型別>: <敘述>`，型別限 feat fix docs test chore refactor perf build ci revert',
+      `the subject is \`<type>: <description>\`, where type is one of ${TYPES}`,
     );
   }
   if (subject.length > SUBJECT_MAX) {
-    report('標題過長', `${String(subject.length)} 字元`, `標題上限 ${String(SUBJECT_MAX)} 字元，細節放正文`);
+    report(
+      'subject too long',
+      `${String(subject.length)} characters`,
+      `the subject is capped at ${String(SUBJECT_MAX)} characters, and the detail belongs in the body`,
+    );
   }
   if (/[.。]$/.test(subject.trim())) {
-    report('標題結尾標點', subject.slice(-1), '標題結尾不加句號');
+    report('subject ends in punctuation', subject.slice(-1), 'a subject does not end in a period');
   }
 
   if (body.length > 0 && body[0].trim() !== '') {
-    report('標題與正文缺少空行', body[0], '標題之後要空 1 行');
+    report('missing blank line', body[0], 'leave 1 blank line between the subject and the body');
   }
 
   body.forEach((line, index) => {
     if (line.length > BODY_MAX) {
-      report('正文行過長', `第 ${String(index + 2)} 行 ${String(line.length)} 字元`, `正文每行上限 ${String(BODY_MAX)} 字元`);
+      report(
+        'body line too long',
+        `line ${String(index + 2)}, ${String(line.length)} characters`,
+        `body lines are capped at ${String(BODY_MAX)} characters`,
+      );
     }
     if (/\s$/.test(line)) {
-      report('行尾空白', `第 ${String(index + 2)} 行`, '行尾空白會在 diff 裡留下看不見的髒字元');
+      report(
+        'trailing whitespace',
+        `line ${String(index + 2)}`,
+        'trailing whitespace leaves invisible dirt in the diff',
+      );
     }
   });
 
@@ -108,20 +129,19 @@ const commits = file === undefined ? commitsFromRange(range) : commitsFromFile(f
 const findings = commits.flatMap((commit) => inspect(commit.lines, commit.label));
 
 if (findings.length === 0) {
-  process.stdout.write(
-    `提交訊息檢查通過（${String(commits.length)} 筆${file === undefined ? `，範圍 ${range}` : ''}）。\n`,
-  );
+  const scope = file === undefined ? `, range ${range}` : '';
+  emit(`commit message check passed (${String(commits.length)} message(s)${scope}).\n`);
 } else {
   const byRule = new Map();
   for (const finding of findings) {
     byRule.set(finding.rule, [...(byRule.get(finding.rule) ?? []), finding]);
   }
   for (const [rule, items] of byRule) {
-    process.stdout.write(`\n${rule}（${String(items.length)} 處）\n`);
+    emit(`\n${rule} (${String(items.length)} finding(s))\n`);
     for (const item of items) {
-      process.stdout.write(`  ${item.label}  ${item.detail}\n      → ${item.why}\n`);
+      emit(`  ${item.label}  ${item.detail}\n      -> ${item.why}\n`);
     }
   }
-  process.stdout.write(`\n共 ${String(findings.length)} 處需要處理。\n`);
+  emit(`\n${String(findings.length)} finding(s) to handle.\n`);
   process.exit(1);
 }

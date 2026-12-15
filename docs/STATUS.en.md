@@ -24,7 +24,7 @@ hand-copied number cannot update itself after the next change, and
 | Minimum Node version | 24.0.0 |
 | Version | 0.0.0 |
 | Tags | 0 tags |
-| Git remotes | 0 remotes |
+| Git remotes | 1 remote |
 
 <!-- npm:status:end -->
 

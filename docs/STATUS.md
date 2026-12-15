@@ -20,7 +20,7 @@ English version: [STATUS.en.md](STATUS.en.md)
 | 最低 Node 版本 | 24.0.0 |
 | 版本號 | 0.0.0 |
 | tag 數 | 0 個 |
-| 遠端倉庫 | 0 個 |
+| 遠端倉庫 | 1 個 |
 
 <!-- npm:status:end -->
 

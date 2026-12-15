@@ -68,6 +68,13 @@ once creates a 2nd truth that has to be kept in sync, and it will expire; those
 numbers live in [docs/STATUS.en.md](docs/STATUS.en.md) and are produced by
 `npm run status`.
 
+What the checkers say, the CI configuration and the test titles are all English, so a CI log
+is ASCII end to end, and a Chinese term that a checker catches is printed as an escaped code
+point. To read the original, put `TELL_TEXT_UNICODE=1` in the environment and run the same
+command again. Chinese is kept for what is read as a specification: the 5 documents, the
+product's own wording, and the data inside tests (member names, message texts, the log patterns
+a test parses). How that line was drawn is in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+
 One of the end-to-end cases goes through the Vite proxy (the same `WS_PATH`). It
 needs Vite to be present, so when the development server is not running it reports
 **skipped** rather than passed - the two must stay distinguishable, or that case

@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { emit } from './ascii.mjs';
 import { createRequire } from 'node:module';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
@@ -54,7 +55,7 @@ function runSuite(pattern, extraArgs = []) {
   const summary = { tests: field('tests'), suites: field('suites'), fail: field('fail') };
   if (!Number.isInteger(summary.tests) || !Number.isInteger(summary.suites)) {
     process.stdout.write(output);
-    throw new Error(`無法從測試輸出解析統計：${pattern}`);
+    throw new Error(`cannot parse a test summary from the runner output: ${pattern}`);
   }
   return summary;
 }
@@ -107,7 +108,7 @@ function splice(content, table, path) {
   const start = content.indexOf(BLOCK_START);
   const end = content.indexOf(BLOCK_END);
   if (start === -1 || end === -1 || end < start) {
-    throw new Error(`${path} 缺少生成區塊標記 ${BLOCK_START}`);
+    throw new Error(`${path} has no generated block marker ${BLOCK_START}`);
   }
   const head = content.slice(0, start + BLOCK_START.length);
   const tail = content.slice(end);
@@ -121,7 +122,7 @@ let stale = 0;
 for (const target of STATUS_FILES) {
   const path = join(ROOT, target.path);
   if (!existsSync(path)) {
-    process.stdout.write(`缺少 ${target.path}，先建立並放上 ${BLOCK_START}\n`);
+    emit(`${target.path} does not exist; create it with a ${BLOCK_START} marker\n`);
     process.exit(1);
   }
   const current = readFileSync(path, 'utf8');
@@ -131,10 +132,10 @@ for (const target of STATUS_FILES) {
       stale += 1;
       const before = current.split('\n');
       const after = next.split('\n');
-      process.stdout.write(`${target.path} 的數字與實際狀況不一致：\n`);
+      emit(`${target.path} disagrees with what the repository measures:\n`);
       for (let index = 0; index < Math.max(before.length, after.length); index += 1) {
         if (before[index] !== after[index]) {
-          process.stdout.write(`  目前：${before[index] ?? '(無)'}\n  實際：${after[index] ?? '(無)'}\n`);
+          emit(`  recorded: ${before[index] ?? '(absent)'}\n  measured: ${after[index] ?? '(absent)'}\n`);
         }
       }
     }
@@ -144,10 +145,12 @@ for (const target of STATUS_FILES) {
 }
 
 if (check) {
-  process.stdout.write(stale === 0 ? '狀態數字是最新的（中英兩份）。\n' : `有 ${String(stale)} 份狀態檔過期。跑：npm run status\n`);
+  emit(stale === 0
+    ? 'status numbers are current (both languages).\n'
+    : `${String(stale)} status file(s) are stale. Run: npm run status\n`);
   if (stale > 0) {
     process.exit(1);
   }
 } else {
-  process.stdout.write(`已更新 ${STATUS_FILES.map((target) => target.path).join(' 與 ')}\n`);
+  emit(`updated ${STATUS_FILES.map((target) => target.path).join(' and ')}\n`);
 }
