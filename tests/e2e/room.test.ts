@@ -826,8 +826,13 @@ describe('end-to-end: signing in is the only way into any room', () => {
     assert.equal((await ask('/rooms', 'GET', cookie)).status, 200);
   });
 
-  it('names the room before the account when both are wrong, so a bad link is not blamed on a password', async () => {
+  it('answers the room first over the connection and the account first over HTTP', async () => {
     const cookie = await cookieFor(`order${tag('o')}@corp.example`);
+
+    const blind = await postAs('/rooms/rename', cookie, { handle: 'nobody-created-this', name: '改名試探' });
+    assert.equal(blind.status, 403);
+    assert.deepEqual(await blind.json(), { ok: false, reason: 'password_required' },
+      'the action endpoints answer account fitness before looking up the handle, which is the opposite order');
     const owner = String(credentialStore?.cookie(7));
     const made = await postAs('/rooms/create', owner, { name: `順序${tag('r')}`, visibility: 'invite' });
     assert.equal(made.status, 200);

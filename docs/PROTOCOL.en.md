@@ -271,11 +271,18 @@ change the answer**. The client therefore parks in a "refused" state and shows t
 reconnecting forever. That list lives in `TERMINAL_REJECT_CODES`, so a client does not keep its own
 copy of it.
 
-The order the checks run in is also part of the protocol, because 1 answer can carry 1 fact. The room's own
-state comes first (missing, deactivated), then whether the credential and the account are usable (sign in,
-set a password), and only then this room's admission list (invitations, seats). The thing a person can act on
-immediately has to be said first: a mistyped handle answered with "you have no password yet" sends them off
-to set a password that has nothing to do with the problem. The cost is that somebody may fix 2 things in turn
+The order the checks run in is also part of the protocol, because 1 answer can carry 1 fact. At the protocol
+door (the `?room=` admission check) the room's own state comes first (missing, deactivated), then whether the
+credential and the account are usable (sign in, set a password), and only then this room's admission list
+(invitations, seats). The thing a person can act on immediately has to be said first: a mistyped handle
+answered with "you have no password yet" sends them off to set a password that has nothing to do with the
+problem.
+
+The 8 HTTP endpoints use the **opposite** order: they answer whether the account is usable before looking up
+the handle in the request. They have no "clicked a bad link" path to protect, they cannot know which room is
+meant until the body is parsed, and refusing an unfit account first means no seat lookup for somebody who
+cannot enter anyway. The 2 orders are deliberate and each side has a case of its own, because "surely both
+doors check in the same order" is how this rule gets broken. The cost is that somebody may fix 2 things in turn
 before they see the 2nd answer, which follows directly from 1 code carrying 1 fact.
 
 People already inside are not kicked out silently: when a room is deactivated, everybody in it first
