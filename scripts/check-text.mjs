@@ -22,8 +22,39 @@ const GLOSSARY = [
   { bad: /程序/g, good: '進程' },
 ];
 
-const SIMPLIFIED =
-  /[测试验连讯协这会对说让优级缓队关结转态场帧务们发设备录项错误网线总划检账个与并复启历标达体条没么几丢为风门车页鸟鱼东书见话请读课离穷阵际随后于头数应内据产术挂递断显图员运远专业伪归当径独异彻围]/g;
+const CHARSET_FILE = 'scripts/simplified-chars.json';
+
+function charClass(chars) {
+  return chars.replace(/[-[\]\\^]/g, '\\$&');
+}
+
+function blockedPattern(blocked, except) {
+  const parts = [];
+  const exempted = new Set(Object.keys(except));
+  const plain = [...blocked].filter((char) => !exempted.has(char));
+  if (plain.length > 0) {
+    parts.push(`[${charClass(plain.join(''))}]`);
+  }
+  for (const [char, previous] of Object.entries(except)) {
+    parts.push(`(?<!${charClass(previous)})${char}`);
+  }
+  return new RegExp(parts.join('|'), 'gu');
+}
+
+function simplifiedSets() {
+  const data = JSON.parse(readFileSync(join(ROOT, CHARSET_FILE), 'utf8'));
+  const blocked = data['擋'];
+  const suspect = data['嫌疑'];
+  if (typeof blocked !== 'string' || blocked.length === 0) {
+    throw new Error(`${CHARSET_FILE} 缺少「擋」字集`);
+  }
+  return {
+    blocked: blockedPattern(blocked, data['擋加例外'] ?? {}),
+    suspect: new RegExp(`[${charClass(suspect)}]`, 'gu'),
+  };
+}
+
+const { blocked: SIMPLIFIED_BLOCKED, suspect: SIMPLIFIED_SUSPECT } = simplifiedSets();
 
 const TRANSCRIBED = [
   { rule: /[0-9][0-9,]* 項測試/g, why: '測試數量由 npm run status 產生，抄進別的文件就有了第 2 份要同步的真相' },
@@ -31,19 +62,33 @@ const TRANSCRIBED = [
   { rule: /約 [0-9][0-9,]* ?(ms|毫秒)\b/g, why: '量測到的耗時會隨機器變動，要引用就跑 1 次指令；設計常數不在此限' },
 ];
 
-const COMMIT_HASH = /(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])/g;
+const COMMIT_HASH = /(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])/gu;
 
-const DUMP_FILE = /^(log|dump|scratch|notes|tmp|out).*\.(txt|jsonl|log)$/i;
+const DUMP_FILE = /^(log|dump|scratch|notes|tmp|out).*\.(txt|jsonl|log)$/iu;
 
 const SCANNED_EXTENSIONS = new Set([
   '.md', '.ts', '.tsx', '.mjs', '.json', '.yml', '.yaml', '.html', '.css', '.example',
 ]);
-const NEVER_SCANNED = new Set(['package-lock.json', 'scripts/check-text.mjs']);
+const NEVER_SCANNED = new Set([
+  'package-lock.json',
+  'scripts/check-text.mjs',
+  'scripts/simplified-chars.json',
+]);
+
+function trackedAndUntracked() {
+  const tracked = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' });
+  const untracked = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .filter((line) => line.startsWith('?? '))
+    .map((line) => line.slice(3).trim());
+  return [...new Set([...tracked.split('\n'), ...untracked])].filter(Boolean);
+}
 
 function filesToScan() {
-  const listed = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' })
-    .split('\n')
-    .filter(Boolean);
+  const listed = trackedAndUntracked();
   return listed.filter((path) => {
     if (NEVER_SCANNED.has(path)) {
       return false;
@@ -92,15 +137,13 @@ function brokenLinks(lines, path, skip) {
     }
     for (const match of line.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
       const target = match[1];
-      if (/^(https?:|mailto:|#)/.test(target) || target.startsWith('/')) {
+      if (/^(https?:|mailto:|#)/.test(target) || target.startsWith('/') || target.startsWith('data:')) {
         continue;
       }
       const file = target.split('#')[0];
-      if (file.length === 0 || /^data:/.test(file)) {
-        continue;
-      }
-      if (!existsSync(join(ROOT, dir, file))) {
+      if (file.length > 0 && !existsSync(join(ROOT, dir, file))) {
         found.push({
+          path,
           line: index + 1,
           rule: '死連結',
           detail: target,
@@ -112,12 +155,15 @@ function brokenLinks(lines, path, skip) {
   return found;
 }
 
+const SUSPECT_WHY = '這個字由轉換庫反查判定為簡體，但不在已審理過的清單裡。判斷後把它移進 simplified-chars.json 的「擋」或「白名單」，嫌疑層才會收斂。';
+
 function scanLines(lines, path) {
   const findings = [];
+  const suspects = [];
   const isMarkdown = path.endsWith('.md');
   const skip = generatedBlockLines(lines);
-  const report = (lineNumber, rule, detail, why) => {
-    findings.push({ path, line: lineNumber, rule, detail, why });
+  const report = (lineNumber, rule, detail, why, bucket = findings) => {
+    bucket.push({ path, line: lineNumber, rule, detail, why });
   };
 
   lines.forEach((line, index) => {
@@ -132,8 +178,11 @@ function scanLines(lines, path) {
       }
     }
 
-    for (const match of line.matchAll(SIMPLIFIED)) {
-      report(lineNumber, '簡體字形', match[0], '本專案文件與訊息一律用正體字');
+    for (const match of line.matchAll(SIMPLIFIED_BLOCKED)) {
+      report(lineNumber, '簡體字形', match[0], '本專案的文件、測試名稱與提交訊息一律用正體字');
+    }
+    for (const match of line.matchAll(SIMPLIFIED_SUSPECT)) {
+      report(lineNumber, '簡體字形？', match[0], SUSPECT_WHY, suspects);
     }
 
     if (!isMarkdown) {
@@ -160,12 +209,15 @@ function scanLines(lines, path) {
   if (isMarkdown) {
     findings.push(...brokenLinks(lines, path, skip));
   }
-  return findings;
+  return { findings, suspects };
 }
 
 const findings = [];
+const suspects = [];
 for (const path of filesToScan()) {
-  findings.push(...scanLines(readFileSync(join(ROOT, path), 'utf8').split('\n'), path));
+  const result = scanLines(readFileSync(join(ROOT, path), 'utf8').split('\n'), path);
+  findings.push(...result.findings);
+  suspects.push(...result.suspects);
 }
 for (const path of untrackedRootDumps()) {
   findings.push({
@@ -177,21 +229,35 @@ for (const path of untrackedRootDumps()) {
   });
 }
 
-if (findings.length === 0) {
-  process.stdout.write('文字檢查通過：無異體詞、無簡體字形、無 hash 引用、無手抄數字、無死連結。\n');
-} else {
-  const byRule = new Map();
-  for (const finding of findings) {
-    const key = finding.rule;
-    byRule.set(key, [...(byRule.get(key) ?? []), finding]);
+function report(items, title, closing) {
+  if (items.length === 0) {
+    return;
   }
-  for (const [rule, items] of byRule) {
-    process.stdout.write(`\n${rule}（${String(items.length)} 處）\n`);
-    for (const item of items) {
+  const byRule = new Map();
+  for (const item of items) {
+    byRule.set(item.rule, [...(byRule.get(item.rule) ?? []), item]);
+  }
+  process.stdout.write(`\n${title}\n`);
+  for (const [rule, group] of byRule) {
+    process.stdout.write(`${rule}（${String(group.length)} 處）\n`);
+    for (const item of group) {
       const where = item.line > 0 ? `${item.path}:${String(item.line)}` : item.path;
       process.stdout.write(`  ${where}  ${item.detail}\n      → ${item.why}\n`);
     }
   }
-  process.stdout.write(`\n共 ${String(findings.length)} 處需要處理。\n`);
+  process.stdout.write(closing);
+}
+
+report(suspects, '嫌疑（不擋，但要人工判斷）：', '\n');
+
+if (findings.length === 0) {
+  report([], '', '');
+  process.stdout.write(
+    suspects.length === 0
+      ? '文字檢查通過：無異體詞、無簡體字形、無 hash 引用、無手抄數字、無死連結。\n'
+      : `阻塞項目通過，另有 ${String(suspects.length)} 處嫌疑待判斷。\n`,
+  );
+} else {
+  report(findings, '阻塞：', `\n共 ${String(findings.length)} 處需要處理。\n`);
   process.exit(1);
 }
