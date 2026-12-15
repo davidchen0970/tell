@@ -26,12 +26,27 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: |
           if [ "$EVENT" = "pull_request" ]; then
-            echo "TELL_COMMIT_RANGE=origin/$BASE..HEAD" >> "$GITHUB_ENV"
+            range="origin/$BASE..HEAD"
           elif [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            echo "TELL_COMMIT_RANGE=HEAD" >> "$GITHUB_ENV"
+            range="$SHA"
+          elif git cat-file -e "$BEFORE^{commit}" 2> /dev/null; then
+            range="$BEFORE..$SHA"
           else
-            echo "TELL_COMMIT_RANGE=$BEFORE..$SHA" >> "$GITHUB_ENV"
+            range="$SHA"
+            {
+              echo "### The push base is not in this clone"
+              echo
+              echo "\`github.event.before\` points at $BEFORE, which this checkout cannot"
+              echo "resolve. That is what a rewritten or force-pushed branch looks like from"
+              echo "inside a runner: the previous tip is not an ancestor of the new one, so"
+              echo "the server has no reason to send it."
+              echo
+              echo "Falling back to every commit reachable from $SHA instead of failing on an"
+              echo "unresolvable range."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
+          echo "TELL_COMMIT_RANGE=$range" >> "$GITHUB_ENV"
+          echo "checking commits: $range"
       - run: node scripts/check-commits.mjs
 
   unit:

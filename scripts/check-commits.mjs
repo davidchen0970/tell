@@ -99,10 +99,21 @@ function inspect(lines, label) {
 }
 
 function commitsFromRange(range) {
-  const raw = execFileSync('git', ['log', range, '--format=%x00%h %s%n%B'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-  });
+  let raw;
+  try {
+    raw = execFileSync('git', ['log', range, '--format=%x00%h %s%n%B'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    const first = String(error.stderr ?? error.message).trim().split('\n')[0].replace(/^fatal: /, '');
+    emit(`the commit range cannot be resolved: ${range}\n  ${first}\n`);
+    emit('  -> a range needs both ends to exist in this clone. After a rewrite or a force-push '
+      + 'the previous tip is usually absent; pass a single commit, typically the branch head, '
+      + 'as the range to check every commit reachable from it.\n');
+    process.exit(1);
+  }
   return raw
     .split('\0')
     .filter((chunk) => chunk.trim().length > 0)
