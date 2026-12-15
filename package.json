@@ -17,9 +17,13 @@
     "test:e2e": "node --import tsx --test --test-timeout=60000 \"tests/e2e/*.test.ts\"",
     "test:all": "npm test && npm run test:e2e",
     "typecheck": "tsc --noEmit",
-    "check": "npm run check:text && npm run check:status",
+    "check": "npm run check:text && npm run check:docs && npm run check:status",
     "check:text": "node scripts/check-text.mjs",
+    "check:commits": "node scripts/check-commits.mjs",
+    "check:docs": "node scripts/docs-sync.mjs",
+    "docs:stamp": "node scripts/docs-sync.mjs --stamp",
     "check:status": "node scripts/status.mjs --check",
+    "setup:hooks": "git config core.hooksPath .githooks",
     "status": "node scripts/status.mjs"
   },
   "dependencies": {

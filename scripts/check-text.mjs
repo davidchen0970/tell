@@ -22,6 +22,22 @@ const GLOSSARY = [
   { bad: /程序/g, good: '進程' },
 ];
 
+const GLOSSARY_EN = [
+  { bad: /(?<![A-Za-z])e-mail(?![A-Za-z])/gi, good: 'email' },
+  { bad: /(?<![A-Za-z])(?:websocket|Websocket|web socket|WEB SOCKET)(?![A-Za-z])/g, good: 'WebSocket' },
+  { bad: /(?<![A-Za-z])json(?![A-Za-z])/g, good: 'JSON' },
+  { bad: /(?<![A-Za-z])(?:realtime|real time|Real Time)(?![A-Za-z])/g, good: 'real-time' },
+  { bad: /(?<![A-Za-z])signin(?![A-Za-z])/gi, good: 'sign-in' },
+  { bad: /(?<![A-Za-z])(?:backend|back-end)(?![A-Za-z])/gi, good: 'server' },
+  { bad: /(?<![A-Za-z])(?:frontend|front-end)(?![A-Za-z])/gi, good: 'client' },
+  { bad: /(?<![A-Za-z])(?:roster|user list)(?![A-Za-z])/gi, good: 'presence list' },
+];
+
+const TRANSCRIBED_EN = [
+  { rule: /\b\d[\d,]* tests?\b/g, why: '測試數量由 npm run status 產生，抄進英文檔就有了第 2 份會過期的真相' },
+  { rule: /\b(?:about|around|roughly) ~?\d+ ?(?:ms|milliseconds)\b/gi, why: '量測到的耗時會隨機器變動；設計常數不在此限' },
+];
+
 const CHARSET_FILE = 'scripts/simplified-chars.json';
 
 function charClass(chars) {
@@ -69,6 +85,12 @@ const DUMP_FILE = /^(log|dump|scratch|notes|tmp|out).*\.(txt|jsonl|log)$/iu;
 const SCANNED_EXTENSIONS = new Set([
   '.md', '.ts', '.tsx', '.mjs', '.json', '.yml', '.yaml', '.html', '.css', '.example',
 ]);
+const ENGLISH_ORIGINALS = new Set(['docs/CONTRIBUTING.md']);
+
+function isEnglishDoc(path) {
+  return path.endsWith('.en.md') || ENGLISH_ORIGINALS.has(path);
+}
+
 const NEVER_SCANNED = new Set([
   'package-lock.json',
   'scripts/check-text.mjs',
@@ -178,6 +200,17 @@ function scanLines(lines, path) {
       }
     }
 
+    if (isEnglishDoc(path)) {
+      const odd = [...line].filter((char) => char.charCodeAt(0) > 127);
+      if (odd.length > 0) {
+        report(
+          lineNumber,
+          '英文檔含非 ASCII 字元',
+          [...new Set(odd)].slice(0, 8).join(' '),
+          '英文檔是中文檔的衍生版，內容一律 ASCII；要引用中文術語就連結到對應的中文章節',
+        );
+      }
+    }
     for (const match of line.matchAll(SIMPLIFIED_BLOCKED)) {
       report(lineNumber, '簡體字形', match[0], '本專案的文件、測試名稱與提交訊息一律用正體字');
     }
@@ -185,6 +218,19 @@ function scanLines(lines, path) {
       report(lineNumber, '簡體字形？', match[0], SUSPECT_WHY, suspects);
     }
 
+    if (isEnglishDoc(path)) {
+      const prose = line.replace(/`[^`]*`/g, '');
+      for (const entry of GLOSSARY_EN) {
+        for (const match of prose.matchAll(entry.bad)) {
+          report(lineNumber, '英文檔用詞', match[0], `本專案的英文譯名統一寫「${entry.good}」`);
+        }
+      }
+      for (const entry of TRANSCRIBED_EN) {
+        for (const match of prose.matchAll(entry.rule)) {
+          report(lineNumber, '手抄的會過期數字', match[0], entry.why);
+        }
+      }
+    }
     if (!isMarkdown) {
       return;
     }

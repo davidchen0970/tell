@@ -11,6 +11,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  commits:
+    name: 提交訊息
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 決定檢查範圍
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            echo "TELL_COMMIT_RANGE=origin/$BASE..HEAD" >> "$GITHUB_ENV"
+          elif [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "TELL_COMMIT_RANGE=HEAD" >> "$GITHUB_ENV"
+          else
+            echo "TELL_COMMIT_RANGE=$BEFORE..$SHA" >> "$GITHUB_ENV"
+          fi
+      - run: node scripts/check-commits.mjs
+
   unit:
     name: 型別檢查與單元測試（Node ${{ matrix.node }}）
     runs-on: ubuntu-latest
