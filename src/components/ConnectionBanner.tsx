@@ -6,6 +6,7 @@ const PHASE_LABEL: Record<MachinePhase, string> = {
   registering: '進入房間中…',
   ready: '已連線',
   reconnecting: '與伺服器失聯，自動重連中…',
+  refused: '無法進入這個房間',
 };
 
 const PHASE_TONE: Record<MachinePhase, string> = {
@@ -14,6 +15,7 @@ const PHASE_TONE: Record<MachinePhase, string> = {
   registering: 'bg-amber-950 text-amber-200 border-amber-900',
   ready: 'bg-emerald-950 text-emerald-200 border-emerald-900',
   reconnecting: 'bg-rose-950 text-rose-200 border-rose-900',
+  refused: 'bg-rose-950 text-rose-200 border-rose-900',
 };
 
 export function ConnectionBanner({

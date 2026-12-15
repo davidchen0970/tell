@@ -24,6 +24,7 @@ import type { History, HistoryWindow } from './history';
 
 export const CLOSE_GOING_AWAY = 1001;
 export const CLOSE_POLICY_VIOLATION = 1008;
+export const CLOSE_ROOM_GONE = 1000;
 
 const NAME_COLLISION_LIMIT = 50;
 const ACCOUNT_PREFIX = 'account:';
@@ -66,6 +67,7 @@ export interface Hub {
   sweep(): void;
   drop(client: HubClient): void;
   shutdown(): void;
+  evict(code: RejectCode, closeCode: number, reason: string): number;
   members(): Member[];
   onlineCount(): number;
 }
@@ -368,6 +370,23 @@ export function createHub(options: HubOptions): Hub {
     presences.clear();
   }
 
+  function evict(code: RejectCode, closeCode: number, reason: string): number {
+    const leaving = [...clients.values()];
+    for (const cancel of helloTimers.values()) {
+      cancel();
+    }
+    helloTimers.clear();
+    for (const client of leaving) {
+      send(client, { type: 'error', code, message: REJECT_LABEL[code] });
+    }
+    for (const client of leaving) {
+      closeWith(client, closeCode, reason);
+    }
+    clients.clear();
+    presences.clear();
+    return leaving.length;
+  }
+
   return {
     epoch,
     history,
@@ -377,6 +396,7 @@ export function createHub(options: HubOptions): Hub {
     sweep,
     drop,
     shutdown,
+    evict,
     members,
     onlineCount: () => members().length,
     connections: () => clients.size,

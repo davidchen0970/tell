@@ -53,13 +53,16 @@ curl -s http://127.0.0.1:4000/health
 ```
 
 ```json
-{"ok":true,"epoch":"<8 character token>","members":0,"connections":0,"historySize":0}
+{"ok":true,"epoch":"<8 character token>","members":0,"connections":0,"historySize":0,"rooms":0}
 ```
 
 `members` counts people, `connections` counts connections, and those are different things: 2
-tabs of one account are 2 connections and 1 member. `/health` exists on 4000 only, the proxy
-does not forward it, so asking 5173 for it returns the page HTML rather than JSON - that path
-belongs to the client development server and nothing is broken.
+tabs of one account are 2 connections and 1 member. `rooms` counts **live rooms**: only a room
+that at least 1 connection has entered is counted, so a server that just started and has nobody
+in it reports `0` even though the database already holds rooms. `members`, `connections` and
+`historySize` are all **totals across every room**, not the figure for 1 room. `/health` exists on
+4000 only, the proxy does not forward it, so asking 5173 for it returns the page HTML rather than
+JSON - that path belongs to the client development server and nothing is broken.
 
 ### Stopping
 
@@ -122,12 +125,26 @@ You never see your own join announcement, but the others do; closing one tab sho
 "so-and-so left the room". While nobody has verified, 2 tabs of one person are 2 members - section
 4 shows what changes after verification.
 
-### Restarting the server does not wipe history
+### Restarting the server does not wipe the history of the same room
 
-History and sequence numbers live in SQLite. After a server restart, reloading the browser
-should replay only what you missed rather than repainting everything, and `historySize` in
-`/health` does not return to zero. To see the difference from a clean slate, `rm -f
-server/data/tell.db` and restart - that file is development data and is always safe to drop.
+History and sequence numbers live in SQLite, and they are **1 set per room**: every room owns its
+sequence and its own restart token. After a server restart, reloading the browser should replay only
+what you missed rather than repainting everything, and `historySize` in `/health` does not return to
+zero. To see the difference from a clean slate, `rm -f server/data/tell.db` and restart - that file
+is development data and is always safe to drop.
+
+The 1st start on the new format adds 2 lines to the log: the history table was rebuilt as 1 sequence
+per room, and which file the old rows were exported to. Those 2 lines appear once and no later start
+mentions them again.
+
+### Rooms are picked from the URL for now, with no interface to pick them
+
+To name a room, put the query parameter on the address: `ws://127.0.0.1:4000/ws?room=<handle>`;
+without it you get the system room, the one the browser connects to today. The interface gets a room
+list and a way to switch in the next phase, so what can be verified now is 2 things: connecting with
+a handle that does not exist yields 1 `error` frame with `room_not_found` and then a close with code
+1008, and a connection that is not signed in cannot leave the system room - it gets
+`sign_in_required`. Both paths are exercised by the end-to-end suite rather than inferred.
 
 ## 4. Walking through account verification by hand
 

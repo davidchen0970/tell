@@ -21,6 +21,8 @@ export const ROOM_HANDLE_BYTES = 8;
 
 export const SYSTEM_ROOM_HANDLE = 'system';
 
+export const ROOM_QUERY_PARAM = 'room';
+
 export type RoomVisibility = 'public' | 'link' | 'invite';
 
 export const ROOM_VISIBILITIES: RoomVisibility[] = ['public', 'link', 'invite'];
@@ -80,7 +82,12 @@ export type RejectCode =
   | 'payload_too_large'
   | 'not_identified'
   | 'rate_limited'
-  | 'server_closing';
+  | 'server_closing'
+  | 'room_not_found'
+  | 'room_deactivated'
+  | 'not_invited'
+  | 'room_full'
+  | 'sign_in_required';
 
 export interface Member {
   id: MemberId;
@@ -240,4 +247,17 @@ export const REJECT_LABEL: Record<RejectCode, string> = {
   not_identified: '尚未完成註冊',
   rate_limited: '送出太快，請稍後再試',
   server_closing: '伺服器即將關閉',
+  room_not_found: '這個房間不存在',
+  room_deactivated: '這個房間已經停用',
+  not_invited: '這個房間只開放給受邀的人',
+  room_full: '這個房間已經滿了',
+  sign_in_required: '這個房間要先登入才能進入',
 };
+
+export const TERMINAL_REJECT_CODES: RejectCode[] = [
+  'room_not_found',
+  'room_deactivated',
+  'not_invited',
+  'room_full',
+  'sign_in_required',
+];

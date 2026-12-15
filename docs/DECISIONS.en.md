@@ -292,6 +292,49 @@ word), nor the traditional variant pairs (2 spellings of the character for "curt
 meaning of the word and is not a verdict a script should be handing down. The set, the
 allowlist and where they come from are written up in `scripts/simplified-chars.json`.
 
+### The room is chosen at the upgrade, not carried by `hello`
+
+The protocol has 2 places to put "which room do I want": the upgrade URL, or the 1st `hello` after
+the upgrade. The URL won, because the 2 facts admission needs (who this is, which room is wanted)
+are both present at that moment - the credential is a cookie and the browser sends it during the
+handshake. Carrying the room in `hello` instead would mean adding a connection to a room's broadcast
+set, waiting for `hello` to decide whether it may stay, then removing it and emitting a leave notice
+to cover the tracks; inside that window, a connection that was never admitted is receiving that
+room's messages.
+
+The cost is stated rather than skipped: a URL is earlier and harder to change from inside a program.
+A client that wants a different room has to reconnect, so "switch rooms on the same connection" is
+not possible. That is the wanted behaviour, because changing rooms should re-run admission instead
+of quietly retargeting a connection that was already permitted.
+
+### 1 hub per room, with a registry instead of rewriting the hub
+
+The hub's (`server/hub.ts`) interface is "the broadcast, presence and history of 1 room", and after
+rooms that sentence is still true. So the room phase did not turn the hub into something that manages
+many rooms; it added a `handle -> hub` registry. The hub's dimension is untouched and the 64 existing
+hub tests still stand.
+
+That choice concentrates the complexity in 3 places, all in the registry: health has to total across
+rooms (`members` and `connections` are sums, `rooms` counts the live ones), the heartbeat has to sweep
+every opened room, and deactivating a room is the registry's job - show the reason inside, remove the
+people, forget the room.
+
+Forgetting is deliberate, and worth separating from an emptying: the registry does not drop a room
+when its last person leaves, because each room's history and restart token are long-lived state and
+closing then reopening would buy 1 extra full redraw for nothing. Only deactivation removes a hub.
+
+### Unsigned-in connections reach the system room only - a transitional rule
+
+Mandatory sign-in is the direction, but the home page and its sign-in flow have not landed yet. If
+every room demanded a credential today, a person opening the page would get `sign_in_required` while
+no part of the interface offers a way to sign in - which locks everybody out of the only path to
+signing in. So the current rule is: unsigned-in connections are admitted to the system room only.
+
+The condition that removes it is written down so a transition does not become permanent: **the phase
+that ships the home page and sign-in must delete this exception**. At that point the 1st page an
+unsigned-in person sees is signing in, not a room, and the system room becomes 1 public room in the
+list rather than a room with special passage rights.
+
 ### Sequence numbers and restart tokens are per room, so ids need no room field
 
 There are 2 ways to add rooms: keep 1 global sequence and tag messages with a room, or give each room

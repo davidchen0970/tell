@@ -89,10 +89,13 @@ and migration only, and that makes the real risk plain: it is the single act of 
 sequence numbers and the restart token at the same time, whose symptoms show only on reconnect, so
 it has to land with its tests and its documents in the same phase.
 
-3 of the previous 4 questions converged with these decisions: `hello` carries the room, presence is
-per room, and the rate limit counts by identity. The price of that last 1 is recorded here because
-it is pinned by the case "the rate limit is computed independently per connection" in
-`tests/hub.test.ts` - changing it means changing the test and its reason together.
+3 of the previous 4 questions converged, and 1 of them converged differently than expected, which is
+written down so the documents and the code cannot drift apart: the room identifier rides on the
+**upgrade URL** (`/ws?room=...`) rather than inside `hello`, presence is 1 list per room, and the
+**rate limit still counts per connection - it was not changed to count by identity**. The 1st 2 are
+this phase's implementation result; the 3rd is still an open decision and is pinned by the case
+"the rate limit is computed independently per connection" in `tests/hub.test.ts` - changing it means
+changing that test and its reason together, not changing it as a side effect of a protocol edit.
 
 ### Putting a verified identity in front of the interface
 

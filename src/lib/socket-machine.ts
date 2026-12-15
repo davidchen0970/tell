@@ -1,5 +1,6 @@
 import {
   RECONNECT_BASE_MS,
+  TERMINAL_REJECT_CODES,
   RECONNECT_CAP_MS,
   RECONNECT_JITTER_MS,
   seqOf,
@@ -23,7 +24,8 @@ export type MachinePhase =
   | 'connecting'
   | 'registering'
   | 'ready'
-  | 'reconnecting';
+  | 'reconnecting'
+  | 'refused';
 
 export interface ChatRow {
   kind: 'chat';
@@ -57,6 +59,7 @@ export interface MachineSnapshot {
   rows: TimelineRow[];
   queuedCount: number;
   lastError: string | null;
+  refused: string | null;
   ignoredFrames: number;
 }
 
@@ -143,6 +146,7 @@ export const emptySnapshot: MachineSnapshot = {
   rows: [],
   queuedCount: 0,
   lastError: null,
+  refused: null,
   ignoredFrames: 0,
 };
 
@@ -157,6 +161,7 @@ export function createMachine(options: MachineOptions): Machine {
   let serverEpoch: Epoch | null = null;
   let knownSeq = 0;
   let lastError: string | null = null;
+  let refused: string | null = null;
   let ignoredFrames = 0;
 
   const pending = new Map<ClientMsgId, { text: string; createdAt: number; inFlight: boolean }>();
@@ -199,6 +204,7 @@ export function createMachine(options: MachineOptions): Machine {
 
   function connect(): MachineCommand[] {
     phase = 'connecting';
+    refused = null;
     return [{ kind: 'open_socket' }];
   }
 
@@ -304,6 +310,9 @@ export function createMachine(options: MachineOptions): Machine {
   function applyError(frame: Extract<ServerMessage, { type: 'error' }>): MachineCommand[] {
     if (frame.clientMsgId === undefined) {
       lastError = frame.message;
+      if (TERMINAL_REJECT_CODES.includes(frame.code)) {
+        refused = frame.message;
+      }
       return [];
     }
     const record = pending.get(frame.clientMsgId);
@@ -351,6 +360,7 @@ export function createMachine(options: MachineOptions): Machine {
       rows: [...rows],
       queuedCount: pending.size,
       lastError,
+      refused,
       ignoredFrames,
     };
   }
@@ -393,6 +403,10 @@ export function createMachine(options: MachineOptions): Machine {
         return [{ kind: 'send', payload: helloPayload() }];
 
       case 'socket_closed':
+        if (refused !== null) {
+          phase = 'refused';
+          return [];
+        }
         return reconnectLater();
 
       case 'frame_raw': {

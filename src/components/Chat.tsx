@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT_MAX_LENGTH } from '../../shared/protocol';
 import { countChars, normalizeText } from '../../shared/validate';
-import { useChatSocket } from '../hooks/useChatSocket';
+import { roomFromLocation, useChatSocket } from '../hooks/useChatSocket';
 import type { StoredIdentity } from '../lib/identity';
 import { ConnectionBanner } from './ConnectionBanner';
 import { MessageBubble } from './MessageBubble';
@@ -18,9 +18,11 @@ export function Chat({
   onRename: (name: string) => void;
 }) {
   const [sessionGeneration, setSessionGeneration] = useState(0);
+  const [room] = useState(() => roomFromLocation(window.location.search));
   const { snapshot, sendText } = useChatSocket(
     { tempId: identity.tempId, name: identity.name },
     sessionGeneration,
+    room,
   );
   const [draft, setDraft] = useState('');
   const [panelOpen, setPanelOpen] = useState(false);

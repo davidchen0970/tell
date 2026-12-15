@@ -190,6 +190,52 @@ yours and answers `{"revoked": false}`. Revoking the credential in hand is allow
 says `current: true` so the page can stop pretending it is signed in instead of waiting for the next
 request to fail.
 
+## Rooms and admission
+
+`/ws` picks the room with the `room` query parameter: `ws://127.0.0.1:4000/ws?room=<handle>`.
+**Leaving the parameter out means the system room**, which is the 1 room that existed before rooms,
+so an old address and an old client keep behaving exactly as before.
+
+The room is decided at the **upgrade request**, not inside `hello`. Admission needs 2 things (the
+credential cookie and which room is wanted) and both are already present at upgrade time; carrying
+the room in `hello` instead would place a connection inside that room's broadcast set before it has
+been admitted, and then take it back out once `hello` arrives.
+
+When admission fails the answer is "reason first, then close":
+
+```
+Client                                          Server
+  |--- upgrade request (?room=...) ------------->|  origin not on the allowlist -> 403, the upgrade is refused
+  |<-------------------------- error (room code) |  1 frame, carrying a code a client can read
+  |<----------------------------- close (1008)   |  the close reason is that same code
+```
+
+| Code | Meaning | What the client does |
+| :--- | :--- | :--- |
+| `room_not_found` | no room matches that handle | stop retrying |
+| `room_deactivated` | the owner deactivated the room; the data is still there | stop retrying, entry returns only if the owner reactivates it |
+| `not_invited` | the room is open to its named list only | stop retrying |
+| `room_full` | the room already holds 50 people | stop retrying; the seat is checked on entry, so nobody inside is pushed out |
+| `sign_in_required` | this room requires signing in first | stop retrying |
+
+Those 5 codes differ from `rate_limited` or `text_too_long` in 1 way: **asking again does not
+change the answer**. The client therefore parks in a "refused" state and shows the reason instead of
+reconnecting forever. That list lives in `TERMINAL_REJECT_CODES`, so a client does not keep its own
+copy of it.
+
+People already inside are not kicked out silently: when a room is deactivated, everybody in it first
+receives the same shape of `error` (`room_deactivated`) and the connection then closes with 1000,
+the close reason again being that code.
+
+Each room has its own presence list: `welcome.members` and the `members` frame carry that room's
+people only. `/health` is the opposite - it is the **total across every room** and additionally
+reports `rooms`, how many rooms are live right now. "How many people in total" and "how many people
+in this room" are therefore 2 different questions, and the 2nd one is not on `/health`.
+
+A connection that is not signed in can currently enter the system room only; any other room answers
+`sign_in_required`. That is a transitional rule, and why it exists and what removes it are written in
+[DECISIONS](DECISIONS.en.md).
+
 ## Reconnect and history replay
 
 The message id has the form `<epoch>.<seq>`. The `epoch` is an 8 character string that

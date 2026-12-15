@@ -4,13 +4,21 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEV_HOST, DEV_PORT, WS_PATH, seqOf } from '../../shared/protocol.ts';
+import {
+  DEV_HOST,
+  DEV_PORT,
+  ROOM_QUERY_PARAM,
+  SYSTEM_ROOM_HANDLE,
+  WS_PATH,
+  seqOf,
+} from '../../shared/protocol.ts';
 import { codeFromLog, freePort, RoomClient, startServer, stopServer, waitHealthy } from './support.ts';
 import type { ManagedServer } from './support.ts';
 import { devProxy, httpTargetOf } from '../../vite.config.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
 const PROXY_URL = `ws://${DEV_HOST}:${String(DEV_PORT)}${WS_PATH}`;
+const PROXY_URL_WITH_ROOM = `${PROXY_URL}?${ROOM_QUERY_PARAM}=${SYSTEM_ROOM_HANDLE}`;
 const REQUIRE_PROXY = process.env.TELL_E2E_REQUIRE_PROXY === '1';
 
 async function answersAt(url: string): Promise<boolean> {
@@ -212,6 +220,14 @@ describe('end-to-end: 2 real connections receive one another', () => {
     assert.notStrictEqual(echoed, null);
     proxied.close();
 
+    const roomProxied = new RoomClient(PROXY_URL_WITH_ROOM);
+    const roomWelcome = await roomProxied.hello('t_proxy_room', '代理選房間');
+    assert.equal(
+      roomWelcome.self.name,
+      '代理選房間',
+      'the proxy dropped the room query parameter, so room selection would break in development',
+    );
+    roomProxied.close();
   });
 });
 

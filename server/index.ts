@@ -12,17 +12,19 @@ import {
   ACCOUNT_SESSION_REVOKE_PATH,
   ACCOUNT_SESSIONS_PATH,
   DEV_SAME_MACHINE_ORIGINS,
-  SYSTEM_ROOM_HANDLE,
   MAX_FRAME_BYTES,
   MAX_HTTP_BODY_BYTES,
+  REJECT_LABEL,
+  ROOM_QUERY_PARAM,
   SESSION_TTL_MS,
   SERVER_PING_INTERVAL_MS,
+  SYSTEM_ROOM_HANDLE,
   VERIFY_CONFIRM_PATH,
   VERIFY_REQUEST_PATH,
   VERIFY_SESSION_PATH,
   WS_PATH,
 } from '../shared/protocol';
-import type { AccountRole } from '../shared/protocol';
+import type { AccountRole, RejectCode } from '../shared/protocol';
 import {
   parseAdminReset,
   parseLogin,
@@ -36,7 +38,8 @@ import { openAccounts } from './accounts';
 import { openSessions } from './sessions';
 import { expireSessionCookie, issueSessionCookie, readSessionCookie } from './cookies';
 import { readMailer } from './mailer';
-import { createHub, CLOSE_POLICY_VIOLATION } from './hub';
+import { CLOSE_POLICY_VIOLATION } from './hub';
+import { openRoomHubs } from './room-hubs';
 import { migrateHistoryToRooms, openHistoryRegistry } from './sqlite-history';
 import { openRooms } from './rooms';
 
@@ -116,14 +119,38 @@ const migration = migrateHistoryToRooms(db, { databasePath: DB_PATH });
 const rooms = openRooms(db);
 rooms.ensureSystem(SYSTEM_ROOM_HANDLE, '公共大廳');
 const histories = openHistoryRegistry(db);
-const history = histories.forRoom(SYSTEM_ROOM_HANDLE);
+const roomHubs = openRoomHubs({ histories });
+
+function admit(handle: string, address: string | null): { ok: true } | { ok: false; reason: RejectCode } {
+  const room = rooms.find(handle, true);
+  if (room === null) {
+    return { ok: false, reason: 'room_not_found' };
+  }
+  if (!room.active) {
+    return { ok: false, reason: 'room_deactivated' };
+  }
+  if (address === null) {
+    return handle === SYSTEM_ROOM_HANDLE ? { ok: true } : { ok: false, reason: 'sign_in_required' };
+  }
+  const outcome = rooms.canJoin(handle, address);
+  if (outcome.ok) {
+    return { ok: true };
+  }
+  const reason: RejectCode = outcome.reason === 'not_invited'
+    ? 'not_invited'
+    : outcome.reason === 'room_full'
+      ? 'room_full'
+      : outcome.reason === 'deactivated'
+        ? 'room_deactivated'
+        : 'room_not_found';
+  return { ok: false, reason };
+}
 const accounts = openAccounts(db, {
   mailer: readMailer(process.env),
   administratorAddresses: ADMIN_ADDRESSES,
 });
 const sessions = openSessions(db);
 const COOKIE_OPTIONS = { secure: readCookieSecure() };
-const hub = createHub({ epoch: history.epoch, history });
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -332,10 +359,14 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   if (target.pathname === '/health') {
     sendJson(res, 200, {
       ok: true,
-      epoch: hub.epoch,
-      members: hub.onlineCount(),
-      connections: hub.connections(),
-      historySize: hub.history.size(),
+      epoch: roomHubs.epochOf(SYSTEM_ROOM_HANDLE),
+      members: roomHubs.totalMembers(),
+      connections: roomHubs.totalConnections(),
+      historySize: roomHubs.opened().reduce(
+        (total, handle) => total + roomHubs.forRoom(handle).history.size(),
+        0,
+      ),
+      rooms: roomHubs.opened().length,
     });
     return;
   }
@@ -436,10 +467,25 @@ httpServer.on('upgrade', (req, socket, head) => {
     return;
   }
 
+  const requestedRoom = target.searchParams.get(ROOM_QUERY_PARAM) ?? SYSTEM_ROOM_HANDLE;
+
   wss.handleUpgrade(req, socket as Duplex, head, (client) => {
     const token = readSessionCookie(req.headers.cookie);
     const record = token === null ? null : sessions.resolve(token);
-    const clientState = hub.add(client, record === null ? undefined : { address: record.address });
+    const address = record?.address ?? null;
+    const admission = admit(requestedRoom, address);
+    if (!admission.ok) {
+      console.log(`[ws] 拒絕進入 ${requestedRoom}：${admission.reason}（來源 ${originLabel}）`);
+      client.send(JSON.stringify({
+        type: 'error',
+        code: admission.reason,
+        message: REJECT_LABEL[admission.reason],
+      }));
+      client.close(CLOSE_POLICY_VIOLATION, admission.reason);
+      return;
+    }
+    const hub = roomHubs.forRoom(requestedRoom);
+    const clientState = hub.add(client, address === null ? undefined : { address });
     if (record !== null) {
       console.log(`[ws] 以已驗證的身分進入（來源 ${originLabel}）`);
     }
@@ -464,13 +510,13 @@ httpServer.on('upgrade', (req, socket, head) => {
   });
 });
 
-const heartbeat = setInterval(() => hub.sweep(), SERVER_PING_INTERVAL_MS);
+const heartbeat = setInterval(() => roomHubs.sweepAll(), SERVER_PING_INTERVAL_MS);
 heartbeat.unref();
 
 function shutdown(signal: string): void {
   console.log(`[ws] 收到 ${signal}，通知客戶端後關閉`);
   clearInterval(heartbeat);
-  hub.shutdown();
+  roomHubs.shutdownAll();
   wss.close(() => {
     httpServer.close(() => {
       process.exit(0);
@@ -484,7 +530,7 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 httpServer.listen(PORT, '127.0.0.1', () => {
   console.log(`[ws] 即時伺服器於 http://127.0.0.1:${String(PORT)}${WS_PATH}`);
-  console.log(`[ws] epoch ${hub.epoch}，允許來源 ${[...ALLOWED_ORIGINS].join('、')}`);
+  console.log(`[ws] epoch ${roomHubs.epochOf(SYSTEM_ROOM_HANDLE)}，允許來源 ${[...ALLOWED_ORIGINS].join('、')}`);
   if (ADMIN_ADDRESSES.length > 0) {
     console.log(`[ws] 啟動指定的管理者地址 ${String(ADMIN_ADDRESSES.length)} 個`);
   }

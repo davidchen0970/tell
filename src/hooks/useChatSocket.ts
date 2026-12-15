@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CLIENT_PING_INTERVAL_MS, WS_PATH } from '../../shared/protocol';
+import {
+  CLIENT_PING_INTERVAL_MS,
+  ROOM_QUERY_PARAM,
+  SYSTEM_ROOM_HANDLE,
+  WS_PATH,
+} from '../../shared/protocol';
 import { createMachine, emptySnapshot } from '../lib/socket-machine';
 import type { Credentials, MachineCommand, MachineEvent, MachineSnapshot } from '../lib/socket-machine';
 
@@ -8,16 +13,26 @@ export interface ChatController {
   sendText: (text: string) => void;
 }
 
-function socketUrl(): string {
+export function roomFromLocation(search: string): string {
+  const handle = new URLSearchParams(search).get(ROOM_QUERY_PARAM);
+  return handle === null || handle.length === 0 ? SYSTEM_ROOM_HANDLE : handle;
+}
+
+function socketUrl(room: string): string {
   const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${window.location.host}${WS_PATH}`;
+  const query = new URLSearchParams({ [ROOM_QUERY_PARAM]: room }).toString();
+  return `${scheme}//${window.location.host}${WS_PATH}?${query}`;
 }
 
 export function newClientMsgId(): string {
   return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function useChatSocket(credentials: Credentials | null, generation = 0): ChatController {
+export function useChatSocket(
+  credentials: Credentials | null,
+  generation = 0,
+  room = roomFromLocation(typeof window === 'undefined' ? '' : window.location.search),
+): ChatController {
   const [snapshot, setSnapshot] = useState<MachineSnapshot>(emptySnapshot);
   const dispatchRef = useRef<((event: MachineEvent) => void) | null>(null);
   const tempId = credentials?.tempId;
@@ -39,7 +54,7 @@ export function useChatSocket(credentials: Credentials | null, generation = 0): 
     let disposed = false;
 
     function openSocket(): void {
-      const next = new WebSocket(socketUrl());
+      const next = new WebSocket(socketUrl(room));
       socket = next;
       next.onopen = () => dispatch({ kind: 'socket_open' });
       next.onclose = () => {
@@ -107,7 +122,7 @@ export function useChatSocket(credentials: Credentials | null, generation = 0): 
       socket?.close();
       socket = null;
     };
-  }, [tempId, name, generation]);
+  }, [tempId, name, generation, room]);
 
   const sendText = useCallback((text: string): void => {
     dispatchRef.current?.({ kind: 'local_send', clientMsgId: newClientMsgId(), text });

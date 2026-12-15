@@ -373,6 +373,74 @@ describe('claiming optimistic bubbles', () => {
   });
 });
 
+describe('a room that refuses you', () => {
+  function refuse(h: ReturnType<typeof harness>, code: string, message: string): void {
+    h.frame({ type: 'error', code, message } as ServerMessage);
+  }
+
+  function knock(h: ReturnType<typeof harness>, code: string): void {
+    h.dispatch({ kind: 'start' });
+    h.dispatch({ kind: 'socket_open' });
+    refuse(h, code, `拒絕原因 ${code}`);
+  }
+
+  const terminal = [
+    'room_not_found',
+    'room_deactivated',
+    'not_invited',
+    'room_full',
+    'sign_in_required',
+  ];
+  for (const code of terminal) {
+    it(`stops on ${code} instead of retrying a room that will not open`, () => {
+      const h = harness();
+      knock(h, code);
+      const commands = h.dispatch({ kind: 'socket_closed' });
+
+      assert.deepEqual(h.kinds(commands), [], 'no schedule_retry: asking again will not change the answer');
+      assert.equal(h.snapshot().phase, 'refused');
+      assert.equal(h.snapshot().refused, `拒絕原因 ${code}`, 'the reason stays on screen, not only in the log');
+    });
+  }
+
+  it('keeps retrying a dropped connection, because that 1 may fix itself', () => {
+    const h = harness();
+    connect(h);
+    const commands = h.dispatch({ kind: 'socket_closed' });
+
+    assert.deepEqual(h.kinds(commands), ['schedule_retry']);
+    assert.equal(h.snapshot().phase, 'reconnecting');
+    assert.equal(h.snapshot().refused, null);
+  });
+
+  it('keeps a per-message failure recoverable, so 1 rejected message does not close the room', () => {
+    const h = harness();
+    connect(h);
+    h.frame({
+      type: 'error',
+      code: 'rate_limited',
+      message: '送出太快，請稍後再試',
+      clientMsgId: 'c1',
+    } as ServerMessage);
+    const commands = h.dispatch({ kind: 'socket_closed' });
+
+    assert.equal(h.snapshot().refused, null, 'a complaint about 1 message is not a door closing');
+    assert.deepEqual(h.kinds(commands), ['schedule_retry']);
+  });
+
+  it('lets a new attempt clear the refusal, which is how joining another room works', () => {
+    const h = harness();
+    knock(h, 'not_invited');
+    h.dispatch({ kind: 'socket_closed' });
+    assert.equal(h.snapshot().phase, 'refused');
+
+    const commands = h.dispatch({ kind: 'start' });
+    assert.deepEqual(h.kinds(commands), ['open_socket']);
+    assert.equal(h.snapshot().phase, 'connecting');
+    assert.equal(h.snapshot().refused, null);
+  });
+});
+
 describe('list content and ordering', () => {
   it('a full window replaces the existing content outright, but keeps the bubbles still on their way', () => {
     const h = harness();
