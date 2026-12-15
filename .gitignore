@@ -7,6 +7,8 @@ dist-ssr/
 .env.*.local
 server/data/
 *.log
+/*.txt
+/*.jsonl
 .DS_Store
 .idea/
 .vscode/*
