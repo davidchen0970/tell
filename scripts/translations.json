@@ -1,5 +1,26 @@
 {
  "說明": "雙語文件的對應表：英文檔 → 中文來源與來源內容指紋。指紋放這裡而不是寫進 markdown，是因為文件內不該出現位置標記——與「文件不引用 commit hash」是同 1 條理由：過了期的指紋不會自己道歉。",
  "用法": "改完中文來源會檢查失敗。補譯之後跑 npm run docs:stamp <英文檔>；要刻意先擱著也跑同 1 條指令，讓「擱著」成為 1 個留痕的決定而不是遺忘。",
- "對應": {}
+ "對應": {
+  "docs/STATUS.en.md": {
+   "來源": "docs/STATUS.md",
+   "指紋": "872d1851d9e7af20"
+  },
+  "README.en.md": {
+   "來源": "README.md",
+   "指紋": "c415d392b14289f3"
+  },
+  "docs/PROTOCOL.en.md": {
+   "來源": "docs/PROTOCOL.md",
+   "指紋": "d8f17ea705625b29"
+  },
+  "docs/DECISIONS.en.md": {
+   "來源": "docs/DECISIONS.md",
+   "指紋": "cbf0fdb6ed65b502"
+  },
+  "docs/ROADMAP.en.md": {
+   "來源": "docs/ROADMAP.md",
+   "指紋": "acf7f37dadea6651"
+  }
+ }
 }

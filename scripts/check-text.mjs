@@ -4,8 +4,8 @@ import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 
-const BLOCK_START = '<!-- 生成區塊開始';
-const BLOCK_END = '<!-- 生成區塊結束 -->';
+const BLOCK_START = '<!-- npm:status:start -->';
+const BLOCK_END = '<!-- npm:status:end -->';
 
 const GLOSSARY = [
   { bad: /服務器/g, good: '伺服器' },
@@ -31,6 +31,8 @@ const GLOSSARY_EN = [
   { bad: /(?<![A-Za-z])(?:backend|back-end)(?![A-Za-z])/gi, good: 'server' },
   { bad: /(?<![A-Za-z])(?:frontend|front-end)(?![A-Za-z])/gi, good: 'client' },
   { bad: /(?<![A-Za-z])(?:roster|user list)(?![A-Za-z])/gi, good: 'presence list' },
+  { bad: /(?<![A-Za-z])(?:white ?list)(?![A-Za-z])/gi, good: 'allowlist' },
+  { bad: /(?<![A-Za-z])(?:black ?list)(?![A-Za-z])/gi, good: 'blocklist' },
 ];
 
 const TRANSCRIBED_EN = [

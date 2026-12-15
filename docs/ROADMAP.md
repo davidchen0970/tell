@@ -1,5 +1,7 @@
 # tell — 下一步
 
+英文版本：[ROADMAP.en.md](ROADMAP.en.md)
+
 這裡放 2 件事：只能人工做的驗收，以及 3 項功能在動碼之前必須先決定的協議問題。
 
 已決定不做的項目與理由在 [DECISIONS 第四節](DECISIONS.md)，刻意保留的限制在

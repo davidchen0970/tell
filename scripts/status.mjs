@@ -1,12 +1,16 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
-const STATUS_FILE = 'docs/STATUS.md';
-const BLOCK_START = '<!-- 生成區塊開始：npm run status -->';
-const BLOCK_END = '<!-- 生成區塊結束 -->';
+const BLOCK_START = '<!-- npm:status:start -->';
+const BLOCK_END = '<!-- npm:status:end -->';
+
+const STATUS_FILES = [
+  { path: 'docs/STATUS.md', lang: 'zh' },
+  { path: 'docs/STATUS.en.md', lang: 'en' },
+];
 
 const PRODUCT_DIRS = ['src', 'server', 'shared'];
 const PRODUCT_EXTENSIONS = new Set(['.ts', '.tsx', '.css']);
@@ -55,58 +59,94 @@ function runSuite(pattern, extraArgs = []) {
   return summary;
 }
 
-function render() {
+function measure() {
   const require = createRequire(import.meta.url);
   const pkg = require(join(ROOT, 'package.json'));
   const unit = runSuite('tests/*.test.ts');
   const e2e = runSuite('tests/e2e/*.test.ts', ['--test-timeout=60000']);
-
-  const rows = [
-    ['項目', '值'],
-    [':---', ':---'],
-    ['單元測試', `${String(unit.tests)} 項，${String(unit.suites)} 個分類，失敗 ${String(unit.fail)}`],
-    ['端到端測試', `${String(e2e.tests)} 項，${String(e2e.suites)} 個分類，失敗 ${String(e2e.fail)}`],
-    ['產品碼', `${String(countLines(PRODUCT_DIRS, PRODUCT_EXTENSIONS))} 行`],
-    ['測試碼', `${String(countLines(TEST_DIRS, TEST_EXTENSIONS))} 行`],
-    ['生產相依', `${String(Object.keys(pkg.dependencies ?? {}).length)} 個套件`],
-    ['開發相依', `${String(Object.keys(pkg.devDependencies ?? {}).length)} 個套件`],
-    ['最低 Node 版本', (pkg.engines?.node ?? '').replace('>=', '')],
-    ['版本號', pkg.version ?? '未設定'],
-    ['tag 數', `${String(git(['tag']).split('\n').filter(Boolean).length)} 個`],
-    ['遠端倉庫', `${String(git(['remote']).split('\n').filter(Boolean).length)} 個`],
-  ];
-  return rows.map((cells) => `| ${cells.join(' | ')} |`).join('\n');
+  return {
+    pkg,
+    unit,
+    e2e,
+    product: countLines(PRODUCT_DIRS, PRODUCT_EXTENSIONS),
+    test: countLines(TEST_DIRS, TEST_EXTENSIONS),
+    tags: git(['tag']).split('\n').filter(Boolean).length,
+    remotes: git(['remote']).split('\n').filter(Boolean).length,
+  };
 }
 
-function splice(content, table) {
+function rows(data, lang) {
+  const zh = lang === 'zh';
+  const suite = (s) => (zh
+    ? `${String(s.tests)} 項，${String(s.suites)} 個分類，失敗 ${String(s.fail)}`
+    : `${String(s.tests)} cases, ${String(s.suites)} suites, ${String(s.fail)} failed`);
+  const unit = (n, one, many) => (zh ? `${String(n)} ${n === 1 ? '個' : many}` : `${String(n)} ${n === 1 ? one : many}`);
+  return [
+    [zh ? '項目' : 'Item', zh ? '值' : 'Value'],
+    [zh ? '單元測試' : 'Unit tests', suite(data.unit)],
+    [zh ? '端到端測試' : 'End-to-end tests', suite(data.e2e)],
+    [zh ? '產品碼' : 'Product code', `${String(data.product)}${zh ? ' 行' : ' lines'}`],
+    [zh ? '測試碼' : 'Test code', `${String(data.test)}${zh ? ' 行' : ' lines'}`],
+    [zh ? '生產相依' : 'Production dependencies', unit(Object.keys(data.pkg.dependencies ?? {}).length, 'package', '個套件')],
+    [zh ? '開發相依' : 'Development dependencies', unit(Object.keys(data.pkg.devDependencies ?? {}).length, 'package', '個套件')],
+    [zh ? '最低 Node 版本' : 'Minimum Node version', (data.pkg.engines?.node ?? '').replace('>=', '')],
+    [zh ? '版本號' : 'Version', data.pkg.version ?? '未設定'],
+    [zh ? 'tag 數' : 'Tags', zh ? `${String(data.tags)} 個` : String(data.tags)],
+    [zh ? '遠端倉庫' : 'Git remotes', zh ? `${String(data.remotes)} 個` : String(data.remotes)],
+  ];
+}
+
+function render(data, lang) {
+  const table = rows(data, lang);
+  const body = table.map((cells, index) => `| ${cells.join(' | ')} |${index === 0 ? `\n| :--- | :--- |` : ''}`).join('\n');
+  return body;
+}
+
+function splice(content, table, path) {
   const start = content.indexOf(BLOCK_START);
   const end = content.indexOf(BLOCK_END);
   if (start === -1 || end === -1 || end < start) {
-    throw new Error(`${STATUS_FILE} 缺少生成區塊標記：${BLOCK_START}`);
+    throw new Error(`${path} 缺少生成區塊標記 ${BLOCK_START}`);
   }
   const head = content.slice(0, start + BLOCK_START.length);
   const tail = content.slice(end);
   return `${head}\n\n${table}\n\n${tail}`;
 }
 
-const current = readFileSync(join(ROOT, STATUS_FILE), 'utf8');
-const next = splice(current, render());
+const data = measure();
+const check = process.argv.includes('--check');
+let stale = 0;
 
-if (process.argv.includes('--check')) {
-  if (next === current) {
-    process.stdout.write('狀態數字是最新的。\n');
-  } else {
-    process.stdout.write(`${STATUS_FILE} 的數字與實際狀況不一致。跑：npm run status\n\n差異：\n`);
-    const before = current.split('\n');
-    const after = next.split('\n');
-    for (let index = 0; index < Math.max(before.length, after.length); index += 1) {
-      if (before[index] !== after[index]) {
-        process.stdout.write(`  目前：${before[index] ?? '(無)'}\n  實際：${after[index] ?? '(無)'}\n`);
+for (const target of STATUS_FILES) {
+  const path = join(ROOT, target.path);
+  if (!existsSync(path)) {
+    process.stdout.write(`缺少 ${target.path}，先建立並放上 ${BLOCK_START}\n`);
+    process.exit(1);
+  }
+  const current = readFileSync(path, 'utf8');
+  const next = splice(current, render(data, target.lang), target.path);
+  if (check) {
+    if (next !== current) {
+      stale += 1;
+      const before = current.split('\n');
+      const after = next.split('\n');
+      process.stdout.write(`${target.path} 的數字與實際狀況不一致：\n`);
+      for (let index = 0; index < Math.max(before.length, after.length); index += 1) {
+        if (before[index] !== after[index]) {
+          process.stdout.write(`  目前：${before[index] ?? '(無)'}\n  實際：${after[index] ?? '(無)'}\n`);
+        }
       }
     }
+  } else {
+    writeFileSync(path, next, 'utf8');
+  }
+}
+
+if (check) {
+  process.stdout.write(stale === 0 ? '狀態數字是最新的（中英兩份）。\n' : `有 ${String(stale)} 份狀態檔過期。跑：npm run status\n`);
+  if (stale > 0) {
     process.exit(1);
   }
 } else {
-  writeFileSync(join(ROOT, STATUS_FILE), next, 'utf8');
-  process.stdout.write(`已更新 ${STATUS_FILE}\n`);
+  process.stdout.write(`已更新 ${STATUS_FILES.map((target) => target.path).join(' 與 ')}\n`);
 }

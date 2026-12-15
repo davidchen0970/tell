@@ -1,11 +1,13 @@
 # tell — 目前狀態
 
+English version: [STATUS.en.md](STATUS.en.md)
+
 這份文件是唯一寫「做到哪」的地方。其他文件不放狀態，只給連結。
 
 數字由 `npm run status` 產生，不要手改；手改的數字會在 `npm run check` 時被擋下，
 因為它無法在下次變更後自己更新。
 
-<!-- 生成區塊開始：npm run status -->
+<!-- npm:status:start -->
 
 | 項目 | 值 |
 | :--- | :--- |
@@ -20,7 +22,7 @@
 | tag 數 | 0 個 |
 | 遠端倉庫 | 0 個 |
 
-<!-- 生成區塊結束 -->
+<!-- npm:status:end -->
 
 ## 能跑什麼
 

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -17,12 +18,26 @@ function saveMap(pairs) {
   writeFileSync(path, `${JSON.stringify(data, null, 1)}\n`, 'utf8');
 }
 
+const GENERATED = /<!--[ ]*npm:status:start[\s\S]*?<!--[ ]*npm:status:end -->/g;
+
 function fingerprint(path) {
-  return createHash('sha256').update(readFileSync(join(ROOT, path))).digest('hex').slice(0, 16);
+  const body = readFileSync(join(ROOT, path), 'utf8').replace(GENERATED, 'npm:status');
+  return createHash('sha256').update(body).digest('hex').slice(0, 16);
 }
 
 function structure(path) {
-  const lines = readFileSync(join(ROOT, path), 'utf8').split('\n');
+  const all = readFileSync(join(ROOT, path), 'utf8').split('\n');
+  const lines = [];
+  let inFence = false;
+  for (const line of all) {
+    if (/^\s*(?:`{3,}|~{3,})/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (!inFence) {
+      lines.push(line);
+    }
+  }
   const count = (test) => lines.filter(test).length;
   return {
     章節: count((line) => /^#{1,6} /.test(line)),
@@ -38,6 +53,28 @@ function sameShape(a, b) {
 
 const pairs = loadMap();
 const findings = [];
+
+function englishFilesInTree() {
+  return execFileSync('git', ['ls-files', '--others', '--exclude-standard'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .concat(execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n'))
+    .map((line) => line.trim())
+    .filter((line) => line.endsWith('.en.md'));
+}
+
+for (const path of new Set(englishFilesInTree())) {
+  if (pairs[path] === undefined) {
+    findings.push({
+      path,
+      rule: '未登記的英文版',
+      detail: '對應表裡查不到這一份的中文來源',
+      why: '沒有對應表的英文版不會被漂移檢查管到，它會無聲落後。登記來源再蓋指紋：npm run docs:stamp',
+    });
+  }
+}
 const wanted = process.argv.slice(2).includes('--stamp')
   ? process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
   : [];

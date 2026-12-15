@@ -56,7 +56,7 @@ their behaviour and their file, for example "the layering invariant in
 ## Documentation language
 
 The Chinese files are the source of truth. Every `*.en.md` file is a derived work and
-says so in its first line.
+says so in its first lines.
 
 Two facts make this safe enough to keep:
 

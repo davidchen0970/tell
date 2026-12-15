@@ -1,5 +1,7 @@
 # tell — 決策與取捨
 
+英文版本：[DECISIONS.en.md](DECISIONS.en.md)
+
 這裡只放「想過之後決定這樣做，以及為什麼」。
 
 * 目前做到哪：[docs/STATUS.md](STATUS.md)

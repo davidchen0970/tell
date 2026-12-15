@@ -1,0 +1,288 @@
+# tell - Decisions and trade-offs
+
+<!-- Derived work: docs/DECISIONS.md is the authoritative version. -->
+
+This file holds only what was thought through, then decided, and why.
+
+* Where the project stands now: [docs/STATUS.en.md](STATUS.en.md)
+* What is not done yet, and what has to be decided before code: [docs/ROADMAP.en.md](ROADMAP.en.md)
+* The meaning of every field on the wire: [docs/PROTOCOL.en.md](PROTOCOL.en.md)
+
+The test for whether a piece of information belongs in this file: would it need
+editing because one more thing got finished. If it would, it belongs in STATUS or in
+ROADMAP, not here.
+
+## 1. Scope and technology choices
+
+### No passwords, one public room, in-memory storage
+
+The scope stops at "enough to validate the architecture", not at "enough to ship".
+No passwords does not mean no identity: `tempId` lets the same browser recognise the
+same person after a reload, and that is already enough to validate the room, the
+presence list and the replay mechanism.
+
+### Our own WebSocket server on the bare `ws` package
+
+The price is 4 things to implement ourselves:
+
+1. Reconnecting after a drop: exponential backoff starting at 0.5 s, doubling to a
+   ceiling of 8 s, plus 0 to 250 ms of jitter.
+2. Heartbeat and reclaiming dead connections: the ws control layer and the application
+   layer run side by side, each doing its own job.
+3. Message validation: there is no schema mechanism to rely on, so the type guards are
+   handwritten in `shared/validate.ts`.
+4. Replaying what was missed after a reconnect: the client carries a cursor, the server
+   sends the increment or falls back to the full history.
+
+These 4 are listed here rather than as a feature list because the symptom of missing
+any 1 of them is never an error message, it is something that looks normal and behaves
+wrong: a browser with no network holds its place on the presence list forever, and
+messages vanish into thin air. PROTOCOL.en.md carries the implementation landing point
+and the contract of each.
+
+### The client is Vite + React, using the Vite ws proxy
+
+The browser only ever connects to the same-origin `/ws`, and Vite forwards it to the
+server's port. So nowhere in the client source is a port number written down; when this
+moves to production you hand the same path to a reverse proxy and the client needs no
+change.
+
+That is something Next.js cannot do: its rewrites do not handle socket upgrade requests.
+
+### No zod
+
+The protocol has 3 upstream and 6 downstream types only, and the discriminated union is
+itself the definition. Writing one more schema creates a 2nd truth that has to be kept
+in sync, and the symptom of it forking is validation letting through a combination of
+fields the types do not admit. The guards are handwritten in `shared/validate.ts`
+instead, with the types in `shared/protocol.ts` as the authority.
+
+### No state management library and no UI component library
+
+The interface is 5 components in total; the dependencies and theme overrides one UI
+library brings cost more than it saves. State management is the same: all state lives
+inside the connection state machine, so there is no source that has to be passed across
+a component tree.
+
+### Flat directories, no monorepo split in advance
+
+With 1 consumer only, the build pipeline that packaging brings costs more than the
+confusion it saves. Split when the 2nd consumer appears (a mobile client, for example);
+at that point `shared/` is the only thing that has to come along.
+
+### Tests written together with the code, not added at the end
+
+Every edge case in the protocol and in the room logic belongs to the class of things
+that stay invisible unless you write the test. Leaving them to the end has 2
+consequences: the tests become homework handed in after the fact, and whoever writes
+them later can no longer tell which behaviour was a deliberate choice, so the chance to
+freeze the trade-offs into assertions as well is missed.
+
+## 2. Structural conventions
+
+Break any one of these and the symptom will not appear in an error message.
+
+### `shared/` is the only truth the server and the client share
+
+The client working out "how many characters are left" and the server deciding "whether
+to reject" use the same set of functions and the same set of limits. One copy on each
+side forks sooner or later, and the symptom of the fork is the user pressing send and
+being rejected while both sides' own tests are still green.
+
+### The protocol and transport length limits must stay in 2 layers
+
+When the 2 layers share one number, the stricter layer hides the other layer's distinct
+error categories completely: over-long text is treated as a parse failure, and the
+reason the user sees has nothing to do with the real reason. The two numbers differing
+by one order of magnitude is deliberate; the layering invariant in
+`tests/protocol.test.ts` freezes it into an assertion, so turning either side down
+turns a test red first.
+
+### The server depends on a narrow socket interface of 4 methods
+
+`SocketLike` does not consume `ws`'s types. Tests can therefore substitute a plain
+object for the socket, and the room logic does not leak transport details. This layer
+was not in the original plan; it was added during implementation.
+
+### The connection state machine touches neither React nor the socket
+
+Decisions of the kind "when should we reconnect" all stay on the side that can be tested
+synchronously, so testing the whole state machine needs no browser and opens no port.
+`useChatSocket` is the only seam between the state machine and a real WebSocket, and
+carries almost no business judgement itself.
+
+### Anything the client sends is treated as untrusted
+
+Every upstream message passes validation before it enters the broadcast. Parsing returns
+a brand new object literal, so a key name like `__proto__` cannot get in and no separate
+round of prototype pollution blocking is needed. The edge cases are tested one by one in
+the connection state machine tests: after feeding in a malformed frame, a `welcome` with
+missing fields, an unrecognised message kind, the test still asserts that the existing
+state was not silently cleared - an interface that still looks connected is a harder
+failure to notice than a crash.
+
+### Unit tests and end-to-end tests are 2 separate commands
+
+The first is purely synchronous, touches no network, and is worth running after every
+changed line; the second has to start processes and open ports, so it is left for
+pre-commit and CI. The practical consequence of merging them into 1 command is that
+people stop running even the unit tests.
+
+### The connection path is a protocol constant, not an environment variable
+
+The path only works when the client, the development proxy and the server all agree on
+it, so 3 sides each reading 1 configuration file forks sooner or later, and the symptom
+of that fork is a page stuck on "connecting" forever while each of the 3 sides looks
+correct on its own. Nor is it a tunable parameter: changing the path means the client
+and the server change it together, and that is itself 1 protocol decision. So it has
+exactly 1 source, `WS_PATH` in `shared/protocol.ts`, and `tests/config.test.ts` asserts
+that the development proxy uses that same value.
+
+### Configuration loads through Node's native env-file mechanism, no dotenv
+
+1 more dependency buys "load several files" and "interpolate values", neither of which
+is used here, and the price is that everyone after us has 1 more thing to understand,
+and it hides the fact that nobody was loading `.env` in the first place - which is
+exactly why 3 settings never took effect from beginning to end. The degradation when
+loading fails has to be explicit: an empty string counts as unset, otherwise you
+assemble half a URL and what it reports is a connection failure, not a configuration
+error.
+
+### The source carries no comments
+
+Design judgements land in this file, in PROTOCOL.en.md and in the commit messages.
+Comments forking away from the code is worse than no comments, because the reader cannot
+tell which of the two is true.
+
+### Every kind of information has 1 home, and documents cite no commit hashes
+
+State lives only in STATUS.en.md, protocol meaning only in PROTOCOL.en.md, everywhere
+else gives a link and does not repeat the content. Duplicating 1 copy means 2 places to
+keep in sync, and syncing across commits does not happen in practice.
+
+The reason for not citing hashes is structural: a hash marks a position in history, not
+the content of history, and any single branch rewrite breaks the reference.
+Traceability is carried by the commit messages - every commit says why, so `git log` is
+the construction record. This rule is blocked by `scripts/check-text.mjs` in CI rather
+than left to people remembering it.
+
+### Document wording is held by a single glossary owned by a script
+
+When one concept has 2 spellings, the reader spends effort checking whether they are
+really 2 concepts. The mixing comes from bulk glyph conversion and the habits of many
+hands taking over, not from judgement, so a script aligns it instead of self-discipline.
+The glossary lives inside `scripts/check-text.mjs` and is maintained only there; this
+file does not repeat 1 copy of the mapping table.
+
+The simplified-character check uses 1 character set produced by reverse lookup through
+a conversion library, not a hand-copied list - the hand-copied list left out 1 character,
+and that was noticed only after it had slipped past the check. The set admits only
+characters that map to exactly 1 traditional form. It deliberately does not touch the
+1-simplified-to-many-traditional cases (where the same 1 simplified character has to be
+written as the character meaning "dry" or the character meaning "to do", depending on the
+word), nor the traditional variant pairs (2 spellings of the character for "curtain", and
+2 spellings of the character for "to travel"), because getting those right depends on the
+meaning of the word and is not a verdict a script should be handing down. The set, the
+allowlist and where they come from are written up in `scripts/simplified-chars.json`.
+
+## 3. The 3 traps handled in advance
+
+### React StrictMode double mounting
+
+In development mode an effect runs 2 times, so the WebSocket opens and closes again. The
+usual remedy is to lift the state machine outside the effect and keep it in a ref, but
+that makes the 2nd mount reuse the connection state of the 1st: the 1st socket has
+already been closed by cleanup, the state machine has scheduled a retry because of the
+disconnect, and at the same time it receives the open event of the 2nd socket - the
+symptom is a duplicate connection and one duplicate welcome frame. The choice is to
+build a new state machine on every mount: the behaviour matches a real page reload, and
+no special case has to be written for the double mount.
+
+### A WebSocket is not governed by CORS
+
+Any web page can start a connection to the server's port. Even when this is local
+development only, the server still checks the `Origin` allowlist of the upgrade request,
+because otherwise moving to the public network leaves a ready-made
+self-inflicted denial-of-service surface.
+
+### Automatic scrolling
+
+When the user has scrolled up through history, new messages must not drag the view
+forcefully back to the bottom. The rule is "scroll only when within 80 px of the
+bottom". Without this rule nobody can read older content while somebody is talking, and
+that is the most common and most irritating defect in a chat interface.
+
+## 4. What we deliberately do not do
+
+Why it is not done is written here; the protocol decisions that would have to take
+effect first before any of it plugs back in are in ROADMAP.en.md, and neither side
+repeats the other's content.
+
+| What is left out | Reason |
+| :--- | :--- |
+| Accounts and passwords | The minimal prototype needs an identifiable identity, not a trusted one |
+| Message persistence | Memory is enough to validate the architecture; being wiped by a restart is an acceptable status quo |
+| Multiple rooms | 1 room already validates every path through the hub, the presence list and replay |
+| Horizontal scaling | A single local process; the external state multiple instances would need is bigger than the whole project |
+| Image and file upload | A different transport channel: uploads belong on HTTP, while ws carries only the pointer that locates what was uploaded |
+| Read receipts and typing indicators | No effect on the architecture: add a message kind and throttle it |
+| Editing and deleting messages | They need a versioning and permission model first, and neither of those is in the status quo |
+
+## 5. Known limitations
+
+These were kept on purpose, they are not omissions. "Not done" and "thought about it and
+decided against it" look the same in the code; only writing them down tells them apart.
+
+| Limitation | Trigger condition | Trade-off that accepts it |
+| :--- | :--- | :--- |
+| A very small number of messages may be duplicated after reconnecting | Disconnecting after sending, before the acknowledgement arrives | Duplicates are preferred over silently losing anything; resending costs nothing, de-duplication needs extra state. The value of this row is that it gets mistaken for a bug: the usual fix is to stop resending altogether, and that is the worse behaviour |
+| Name suffixes consider only the members online right now | 2 people with the same name, one leaves and the other reloads | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration. Keeping a name fixed would require accounts |
+| The same person opening 2 tabs counts as 2 members | Multiple tabs in the same browser | There is no trusted source of identity. Merging them would require accounts |
+| The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |
+| History stays in memory only | The server restarts | The minimal prototype needs no persistence layer; a full redraw after every restart is an acceptable degradation |
+| One public room | Always | 1 room is enough to validate the architecture |
+
+1 constraint deserves a prominent place, because both the client and the server depend
+on it at the same time: `clientMsgId` and `tempId` must match `ID_PATTERN`
+(`[A-Za-z0-9_-]{1,64}`). If the client mixes non-ASCII characters into a generated id,
+the message is rejected at the server's parse stage, and what it reports is
+`invalid_type` rather than "the id is invalid", which makes it easy to point the
+investigation in the wrong direction.
+
+## 6. Version control conventions
+
+* **Write `.gitignore` before running the 1st commit.** `.env` gets read, so one
+  accidental commit means cleaning history. The ignore rules also block command dumps in
+  the root directory: a file made by `git log > log.txt` is 1 step away from 1 pass of
+  `git add .`
+* **1 commit per step that can be accepted on its own.** `git init` alone is not
+  tracking - if it ends up as 1 commit that "adds the whole project", that is the same as
+  having no history.
+* **Commit messages say why, not only what was done.** Once this file retired its own
+  predecessor, the trade-off reasons left in history are the only source of traceability.
+* **Pushed history is not rewritten.** If a rewrite really is needed (a text fix across
+  all branches, for example), every positional reference has to be re-aligned in the same
+  pass - documents citing no hashes exist precisely so that such a rewrite does no
+  damage.
+* **Commit messages are always English, always ASCII.** The documents are for Chinese
+  readers, while code identifiers and the wire format are English already; messages are
+  English because people quote them and tools read them. The price is that a message
+  cannot quote the wording shown on screen, so it cites the identifier
+  (`server_closing`) together with a link to the protocol document. The rule is stated as
+  "must not contain non-ASCII" rather than "use English where you can": the second one
+  needs a judgement about the situation every single time, and judgement is what fails
+  when someone is in a hurry.
+* **Documents exist in 2 languages, and the English version is a derived work.** This is
+  a willing exception to "every kind of information has 1 home", so the reason goes on
+  record: 1 set of judgements that only one language can read keeps half the readers out
+  of the trade-offs. The exception holds only on the condition that the two copies cannot
+  fork in silence, so the English version carries a source fingerprint and checks guard
+  it: a fingerprint behind the source is blocked, section and table-row counts that
+  disagree are blocked, Chinese text or expired numbers inside an English file are
+  blocked. The fingerprint is recorded in the mapping table rather than inside the
+  document, which is the same 1 reason documents cite no commit hashes - a positional
+  marker is not content, and it goes stale in silence. Machine translation output is not
+  committed, for the same reason as bulk glyph conversion: a batch tool may produce a
+  suspect list, the judgement is a person's job, and this project has precedent for that.
+* **Licensed MIT.** The intent of this project is for people to read and understand the
+  trade-offs and take it away to modify, and copyleft obligations do not help that intent.
