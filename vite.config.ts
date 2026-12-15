@@ -27,14 +27,30 @@ export function devProxy(env: Record<string, string | undefined>): Record<string
   };
 }
 
-export function devServerOf(
-  env: Record<string, string | undefined>,
-): { host: string; port: number; proxy: Record<string, ProxyEntry> } {
-  return { host: DEV_HOST, port: DEV_PORT, proxy: devProxy(env) };
+const CODESPACE_DOMAIN = 'github.dev';
+
+export function codespaceHosts(env: Record<string, string | undefined>): string[] {
+  const name = readableValue(env.CODESPACE_NAME);
+  if (name === undefined) {
+    return [];
+  }
+  const domain = readableValue(env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN) ?? CODESPACE_DOMAIN;
+  return [`${name}-${String(DEV_PORT)}.${domain}`];
+}
+
+export interface DevServer {
+  host: string;
+  port: number;
+  proxy: Record<string, ProxyEntry>;
+  allowedHosts: string[];
+}
+
+export function devServerOf(env: Record<string, string | undefined>): DevServer {
+  return { host: DEV_HOST, port: DEV_PORT, proxy: devProxy(env), allowedHosts: codespaceHosts(env) };
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), ['WS_', 'PORT']);
+  const env = { ...process.env, ...loadEnv(mode, process.cwd(), ['WS_', 'PORT']) };
 
   return {
     plugins: [react(), tailwindcss()],

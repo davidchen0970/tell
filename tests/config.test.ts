@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEV_HOST, DEV_PORT, VERIFY_PATH_PREFIX, WS_PATH } from '../shared/protocol';
-import { devProxy, devServerOf, httpTargetOf } from '../vite.config';
+import { codespaceHosts, devProxy, devServerOf, httpTargetOf } from '../vite.config';
 
 describe('development proxy wiring', () => {
   it('the proxy paths are exactly the 2 paths the client and the server share', () => {
@@ -41,6 +41,27 @@ describe('development proxy wiring', () => {
     const proxy = devProxy({ WS_PROXY_TARGET: 'wss://10.0.0.7:9443' });
     assert.equal(proxy[WS_PATH]?.target, 'wss://10.0.0.7:9443');
     assert.equal(proxy[VERIFY_PATH_PREFIX]?.target, 'https://10.0.0.7:9443');
+  });
+
+  it('outside a codespace no extra host is trusted', () => {
+    assert.deepEqual(codespaceHosts({}), []);
+    assert.deepEqual(devServerOf({}).allowedHosts, []);
+  });
+
+  it('inside a codespace only this codespace host is trusted', () => {
+    assert.deepEqual(codespaceHosts({ CODESPACE_NAME: 'abc-1x2y' }), ['abc-1x2y-5173.github.dev']);
+  });
+
+  it('the forwarding domain is taken from the environment, not hardcoded', () => {
+    const hosts = codespaceHosts({
+      CODESPACE_NAME: 'abc-1x2y',
+      GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'app.github.dev',
+    });
+    assert.deepEqual(hosts, ['abc-1x2y-5173.app.github.dev']);
+  });
+
+  it('an empty CODESPACE_NAME is not a codespace', () => {
+    assert.deepEqual(codespaceHosts({ CODESPACE_NAME: '  ' }), []);
   });
 
   it('an invalid PORT never assembles half a URL', () => {
