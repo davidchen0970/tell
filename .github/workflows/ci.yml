@@ -140,6 +140,37 @@ jobs:
         if: always()
         run: pkill -f 'vite|tsx watch' || true
 
+  browser:
+    name: Browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: Cache the browser engines between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ hashFiles('package-lock.json') }}
+      - name: Install the 3 engines this lane drives
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Browser tests, dialling the same dev proxy the page dials
+        run: npm run test:browser
+      - name: Report what the browser lane executed
+        if: always()
+        run: node scripts/browser-summary.mjs
+      - name: Upload the traces, screenshots and videos of what failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-artifacts
+          path: .playwright-artifacts/
+          retention-days: 7
+          if-no-files-found: warn
+
   build:
     name: Client bundle
     runs-on: ubuntu-latest
