@@ -12,7 +12,7 @@
 
 ## 跑起來
 
-需要 Node 22.12 以上（開發時用的是 24.x）。
+需要 Node 24 以上（開發時用的就是 24.x）。
 
 ```bash
 npm install
@@ -33,7 +33,7 @@ Vite 開發伺服器（5173）── 靜態資源 + HMR + WebSocket 代理
   ▼
 WebSocket 伺服端（4000）
   ├─ hub      連線註冊、房間成員、廣播
-  └─ history  記憶體 ring buffer，保留最近 200 則
+  └─ history  存在 SQLite 的 ring buffer，保留最近 200 則
 ```
 
 瀏覽器只連同域的 `/ws`，由 Vite 轉發到 4000，所以前端原始碼裡沒有任何一處寫著
@@ -70,6 +70,7 @@ Node 原生的 `--env-file-if-exists` 載入：
 | `PORT` | 伺服端監聽的連接埠，也是開發代理的預設目標 |
 | `ALLOWED_ORIGINS` | 可連線的來源白名單，逗號分隔 |
 | `WS_PROXY_TARGET` | 只在要把開發代理指到別台伺服端時需要 |
+| `DB_PATH` | 歷史與序號存放的 SQLite 檔案；設成 `:memory:` 就只活在這個進程 |
 
 連線路徑刻意不開放設定。它必須同時被前端、開發代理與伺服端同意，3 邊各讀 1 份
 環境變數遲早分叉——分叉的症狀是頁面永遠卡在「連線中」，而 3 邊各自看起來都正確。
@@ -95,7 +96,7 @@ npm run setup:hooks
 
 ```
 shared/          前後端唯一的共用真相：線協議、限制值、輸入驗證與規範化
-server/          WebSocket 伺服端（ws）。hub 管房間，history 管記憶體歷史與補發
+server/          WebSocket 伺服端（ws）。hub 管房間，history 管歷史與補發（SQLite）
 src/lib/         連線狀態機（不碰 React、不碰 socket，因此可完整測試）
 src/hooks/       狀態機與真實 WebSocket 之間的唯一接縫
 src/components/  介面

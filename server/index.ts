@@ -1,15 +1,18 @@
 import { createServer } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
-import { EPOCH_PATTERN, MAX_FRAME_BYTES, SERVER_PING_INTERVAL_MS, WS_PATH } from '../shared/protocol';
+import { MAX_FRAME_BYTES, SERVER_PING_INTERVAL_MS, WS_PATH } from '../shared/protocol';
 import { createHub, CLOSE_POLICY_VIOLATION } from './hub';
+import { openSqliteHistory } from './sqlite-history';
 
 const CLOSE_UNSUPPORTED_DATA = 1003;
 const FORCE_EXIT_DELAY_MS = 5_000;
 
 const DEFAULT_PORT = 4000;
+const IN_MEMORY_LABEL = ':memory:';
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 
 function readPort(): number {
@@ -30,12 +33,14 @@ function readAllowedOrigins(): Set<string> {
   );
 }
 
-function createEpoch(): string {
-  const candidate = randomBytes(4).toString('hex');
-  if (!EPOCH_PATTERN.test(candidate)) {
-    throw new Error('產生不出合法的 epoch，隨機源行為異常。');
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function readDbPath(): string {
+  const raw = process.env.DB_PATH?.trim();
+  if (raw === undefined || raw.length === 0) {
+    return resolve(REPO_ROOT, 'server/data/tell.db');
   }
-  return candidate;
+  return raw === IN_MEMORY_LABEL ? raw : resolve(REPO_ROOT, raw);
 }
 
 function toText(data: RawData): string {
@@ -55,7 +60,9 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 
 const PORT = readPort();
 const ALLOWED_ORIGINS = readAllowedOrigins();
-const hub = createHub({ epoch: createEpoch() });
+const DB_PATH = readDbPath();
+const history = openSqliteHistory(DB_PATH);
+const hub = createHub({ epoch: history.epoch, history });
 
 const httpServer = createServer((req, res) => {
   if (req.url !== '/health') {
@@ -135,4 +142,5 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 httpServer.listen(PORT, '127.0.0.1', () => {
   console.log(`[ws] 即時伺服器於 http://127.0.0.1:${String(PORT)}${WS_PATH}`);
   console.log(`[ws] epoch ${hub.epoch}，允許來源 ${[...ALLOWED_ORIGINS].join('、')}`);
+  console.log(`[ws] 歷史存放於 ${DB_PATH === IN_MEMORY_LABEL ? '記憶體（重啟即清空）' : DB_PATH}`);
 });

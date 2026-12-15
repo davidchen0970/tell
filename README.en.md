@@ -17,7 +17,7 @@ is in [docs/STATUS.en.md](docs/STATUS.en.md).
 
 ## Running it
 
-Node 22.12 or above is required (24.x is what development uses).
+Node 24 or above is required (24.x is what development uses).
 
 ```bash
 npm install
@@ -38,7 +38,7 @@ Vite development server (5173) - static assets + HMR + WebSocket proxy
   v
 WebSocket server (4000)
   |-- hub      connection registry, room members, broadcast
-  +-- history  in-memory ring buffer, keeps the most recent 200 messages
+  +-- history  ring buffer stored in SQLite, keeps the most recent 200 messages
 ```
 
 The browser only ever connects to the same-origin `/ws`, and Vite forwards it to
@@ -83,6 +83,7 @@ by `npm run dev:server` through Node's native `--env-file-if-exists`:
 | `PORT` | the port the server listens on, which is also the default target of the development proxy |
 | `ALLOWED_ORIGINS` | the allowlist of origins that may connect, comma separated |
 | `WS_PROXY_TARGET` | only needed when you want to point the development proxy at a different server |
+| `DB_PATH` | the SQLite file holding history and sequence numbers; `:memory:` keeps them alive for one process only |
 
 The connection path is deliberately not configurable. It has to be agreed by the
 client, the development proxy and the server at the same time, and 3 sides each
@@ -114,7 +115,7 @@ rules are in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ```
 shared/          the only shared truth between client and server: wire protocol, limits, input validation and normalisation
-server/          the WebSocket server (ws). hub manages the room, history manages the in-memory history and the replay
+server/          the WebSocket server (ws). hub manages the room, history manages replay and the store (SQLite)
 src/lib/         the connection state machine (never touches React, never touches the socket, which is why it can be tested completely)
 src/hooks/       the only seam between the state machine and the real WebSocket
 src/components/  the interface

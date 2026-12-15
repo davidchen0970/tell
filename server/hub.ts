@@ -58,6 +58,7 @@ export interface Hub {
 
 export interface HubOptions {
   epoch: Epoch;
+  history?: History;
   now?: () => number;
   schedule?: (callback: () => void, ms: number) => () => void;
 }
@@ -79,7 +80,7 @@ export function createHub(options: HubOptions): Hub {
 
   const clients = new Map<SocketLike, HubClient>();
   const helloTimers = new Map<SocketLike, () => void>();
-  const history = createHistory(epoch);
+  const history = options.history ?? createHistory(epoch);
   let issuedMembers = 0;
 
   function send(client: HubClient, message: ServerMessage): void {

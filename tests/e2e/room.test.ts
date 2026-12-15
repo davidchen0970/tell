@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
-import { WS_PATH } from '../../shared/protocol.ts';
+import { WS_PATH, seqOf } from '../../shared/protocol.ts';
 import { parseServerMessage } from '../../shared/validate.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
@@ -14,6 +17,15 @@ const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const PROXY_URL = `ws://localhost:5173${WS_PATH}`;
 const READY_TIMEOUT_MS = 25_000;
 const REQUIRE_PROXY = process.env.TELL_E2E_REQUIRE_PROXY === '1';
+
+function stopped(server: ManagedServer): Promise<void> {
+  return new Promise((resolve) => {
+    server.child.once('exit', () => {
+      resolve();
+    });
+    server.child.kill('SIGTERM');
+  });
+}
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -169,10 +181,10 @@ interface ManagedServer {
   logs: string[];
 }
 
-function startServer(port: number): ManagedServer {
+function startServer(port: number, extraEnv: Record<string, string> = {}): ManagedServer {
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
     cwd: REPO_ROOT,
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, PORT: String(port), DB_PATH: ':memory:', ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const logs: string[] = [];
@@ -420,3 +432,63 @@ describe('端到端：優雅關閉', () => {
     }
   });
 });
+
+describe('端到端：接上資料庫後重啟', () => {
+  it('沿用同一個 epoch、序號接著數，重連只補缺口', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tell-e2e-'));
+    const dbPath = join(dir, 'tell.db');
+    let server: ManagedServer | null = null;
+
+    try {
+      const firstPort = await freePort();
+      server = startServer(firstPort, { DB_PATH: dbPath });
+      await waitHealthy(server, firstPort);
+
+      const before = new RoomClient(`ws://127.0.0.1:${String(firstPort)}${WS_PATH}`);
+      const firstWelcome = await before.hello('t_keep', '存檔者');
+      const text = tag('重啟前');
+      before.sendText('k1', text);
+      const echoed = await before.waitFor((frame) => frame.type === 'chat');
+      assert.notStrictEqual(echoed, null);
+      if (echoed === null || echoed.type !== 'chat') {
+        assert.fail('沒有收到廣播');
+      }
+      const lastSeq = seqOf(echoed.entry.id);
+      before.close();
+      await stopped(server);
+      server = null;
+
+      const secondPort = await freePort();
+      server = startServer(secondPort, { DB_PATH: dbPath });
+      await waitHealthy(server, secondPort);
+
+      const after = new RoomClient(`ws://127.0.0.1:${String(secondPort)}${WS_PATH}`);
+      const replay = await after.hello('t_other', '後來者', {
+        knownEpoch: firstWelcome.epoch,
+        knownSeq: lastSeq - 1,
+      });
+      assert.equal(replay.epoch, firstWelcome.epoch, '重啟後應該沿用同一份血緣');
+      assert.equal(replay.historyMode, 'delta', '游標仍在保留範圍內時應該只補缺口');
+      assert.deepEqual(
+        replay.history.map((entry) => entry.text),
+        [text],
+      );
+      assert.equal(replay.history[0]?.id, echoed.entry.id, '同一則訊息在重啟後應該是同一個 id');
+
+      const nextText = tag('重啟後');
+      after.sendText('k2', nextText);
+      const next = await after.waitFor(
+        (frame) => frame.type === 'chat' && frame.entry.text === nextText,
+      );
+      assert.notStrictEqual(next, null);
+      if (next !== null && next.type === 'chat') {
+        assert.ok(seqOf(next.entry.id) > lastSeq, '序號要繼續往上數，不能歸零');
+      }
+      after.close();
+    } finally {
+      server?.child.kill('SIGKILL');
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+

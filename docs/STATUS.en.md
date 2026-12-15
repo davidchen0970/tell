@@ -15,13 +15,13 @@ hand-copied number cannot update itself after the next change, and
 
 | Item | Value |
 | :--- | :--- |
-| Unit tests | 116 cases, 24 suites, 0 failed |
-| End-to-end tests | 10 cases, 2 suites, 0 failed |
-| Product code | 2004 lines |
-| Test code | 1933 lines |
+| Unit tests | 126 cases, 25 suites, 0 failed |
+| End-to-end tests | 11 cases, 3 suites, 0 failed |
+| Product code | 2148 lines |
+| Test code | 2166 lines |
 | Production dependencies | 3 個套件 |
 | Development dependencies | 11 個套件 |
-| Minimum Node version | 22.12.0 |
+| Minimum Node version | 24.0.0 |
 | Version | 0.0.0 |
 | Tags | 0 |
 | Git remotes | 0 |
@@ -39,7 +39,13 @@ down. The commands and what each one is responsible for are in
 Reconnect, replay of what was missed while offline, optimistic updates and
 rejection feedback are all implemented, and each of them has tests. The
 end-to-end suite starts its own server instance, waits for its health check and
-shuts it down again; it does not depend on `npm run dev` running.
+shuts it down again; it does not depend on `npm run dev` running. One of them puts the
+store in a temporary directory, kills the process and starts it again, to confirm that
+after a restart replay still returns only the gap.
+
+History and sequence numbers live in SQLite (`DB_PATH`), so restarting the server no
+longer wipes history: the lineage `epoch` and the counter `seq` both carry over, and a
+reconnecting client still receives a delta.
 
 ## A check that can be skipped
 

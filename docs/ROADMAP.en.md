@@ -3,7 +3,7 @@
 <!-- Derived work: docs/ROADMAP.md is the authoritative version. -->
 
 This file holds 2 things: the acceptance checks that only a person can do, and the
-protocol questions that 3 features have to settle before any code is written.
+protocol questions that 2 features have to settle before any code is written.
 
 The items already decided against, with their reasons, are in
 [DECISIONS section 4](DECISIONS.en.md); the limitations kept on purpose are in
@@ -28,44 +28,9 @@ updates.
 
 ## 2. Protocol questions to settle before code
 
-None of the 3 features is much work in the source; the real cost is that each one changes
-assumptions already written into the protocol. The order is persistence -> multiple
-rooms -> accounts, and the last of the 3 comes last because it overturns the premises of
-the first 2.
-
-### Message persistence
-
-What already exists is real: `server/history.ts` is already an interface of 6 methods,
-and swapping in another implementation does not touch the hub.
-
-What has to be settled first is **whether sequence numbers continue across restarts**.
-The protocol currently states that "in-memory storage resets the sequence numbers to zero
-after a restart", and the message id is `<epoch>.<seq>` with a randomly generated `epoch`
-on every start - both of these 2 designs rest on the premise that "a restart means a
-different instance".
-
-| Option | What you get | The price |
-| :--- | :--- | :--- |
-| A: sequence numbers continue across restarts | The real meaning of persistence: replay still works after a restart, so clients do not have to redraw everything | The encoding semantics of the id have to be redefined; the sequence number becomes a counter that itself must be persisted, and incrementing it and writing the message have to land in the same transaction; all 3 rows of the replay decision table in PROTOCOL.en.md have to be rewritten |
-| B: keep resetting to zero and store only the content | Not 1 line of the protocol changes, and content stops disappearing on restart | After a restart every client redraws everything, so in the restart scenario the replay mechanism is effectively disabled; what is saved is content, not traffic |
-
-B is the natural extension of the current state, but it narrows the value of persistence
-to the single item "do not lose history". This is a choice a person has to make; it should
-not be settled by default while writing code.
-
-The tests that would be deliberately changed (not fixed in passing):
-
-* the 3 cases about message id encoding in `tests/protocol.test.ts`
-* the 5 cases about the history window in `tests/hub.test.ts`, plus the one that reads "a
-  different epoch means another server instance, switch to the full history"
-* the case in `tests/socket-machine.test.ts` that reads "when the server has changed its
-  epoch the client still reports its own cursor, and the server decides to fall back to
-  the full history"
-* the case in `tests/e2e/room.test.ts` that reads "after reconnecting, only the part that
-  was not received is replayed"
-
-Change PROTOCOL.en.md first and then the code, otherwise the tests go red first, and
-a red test cannot tell you which side is the correct one.
+Neither of the 2 remaining features is much work in the source; the real cost is that each
+one changes assumptions already written into the protocol. The order is multiple rooms ->
+accounts, and accounts comes last because it overturns the premises of the first.
 
 ### Multiple rooms
 
