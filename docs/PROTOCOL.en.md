@@ -91,6 +91,32 @@ If the name is an empty string after filtering, it is rejected without exception
 (`invalid_name`); it is never silently turned into "Guest". A silent rename would leave
 the user believing the name they set took effect, when in fact it did not.
 
+## Identity verification (HTTP)
+
+The real-time channel is `/ws` and nothing else. Registration and verification ride
+same-origin HTTP instead: they are one request and one response, and pushing them into the
+socket would hand the connection state machine two frame types it never needed. The
+testability of that state machine is the most valuable thing in the client.
+
+| Endpoint | Request | Response |
+| :--- | :--- | :--- |
+| `POST /verify/request` | `{"address": "..."}` | always `202` with an empty body; it does not say whether the address exists, nor whether it is already verified |
+| `POST /verify/confirm` | `{"address": "...", "code": "..."}` | `200 {"verified": true}` on success, otherwise `403 {"verified": false, "reason": ...}` |
+
+The life of a code: 6 digits from a cryptographically strong source, **only its hash is
+stored**, valid for 10 minutes, single use, one live code per address at a time (requesting
+again invalidates the previous one), and the whole attempt is burned after 5 wrong guesses.
+
+Failure has one shape. An unknown address, a mistyped code, an expired code, a used code and
+an exhausted attempt budget all reach the client as the same `invalid_code`. That is on
+purpose: if the response could distinguish "this address exists" from "this address does
+not", the endpoint becomes an enumerable list, and the contents of that list are email
+addresses.
+
+`reason` has exactly 2 values, `invalid_code` and `rate_limited`. The first leaks no
+existence information. The second is observable anyway - the client waits - so hiding it
+would only make integration harder to guess.
+
 ## Reconnect and history replay
 
 The message id has the form `<epoch>.<seq>`. The `epoch` is an 8 character string that
@@ -188,6 +214,24 @@ to be reclaimed are the server's own.
   `payload_too_large`; above the ws frame ceiling (16 KiB) the transport layer closes the
   line directly and the application layer never sees it.
 
+* **Address normalisation**: trim and lowercase the whole string. Dots are **not** removed
+  and a `+` suffix is not stripped. Those are one provider's rules; using them as identity
+  would silently merge two different mailboxes into one account, and that kind of merge is
+  unrecoverable after the fact.
+* **Codes are stored hashed and compared in constant time**: a leaked database yields no
+  usable code, and comparing with `timingSafeEqual` rather than `===` keeps the duration of
+  a wrong guess independent of how many digits were right.
+* **Two rate limit tracks**: per address (1 request per 60 seconds, 5 per hour) and per
+  source connection (20 per hour). Behind a reverse proxy the source track collapses onto a
+  single address, which is a known weakness rather than a solved problem. Getting it right
+  means forwarding `X-Forwarded-For` and declaring explicitly which proxy is trusted; a
+  half-version of that is worse than saying so here.
+* **The address never leaves the HTTP boundary**: the presence list, messages, system
+  announcements and the health endpoint contain no address.
+* **Nothing is sent for real in development**: the development mailer writes the code to
+  stdout and labels every such line as development output. A real transport is not wired
+  yet; see section 3 of [ROADMAP](ROADMAP.en.md).
+
 ## Limits
 
 | Item | Value |
@@ -201,6 +245,13 @@ to be reclaimed are the server's own.
 | Control-layer heartbeat interval | 30 seconds |
 | Application-layer heartbeat interval | 25 seconds |
 | Rate limit | 20 messages within 10 seconds |
+| Verification code | 6 digits |
+| Verification code lifetime | 10 minutes |
+| Verification code wrong attempts | 5 |
+| Per address request interval | 60 seconds |
+| Per address hourly cap | 5 |
+| Per source connection hourly cap | 20 |
+| Address length | 254 code points |
 | Reconnect backoff | starts at 0.5 s, doubles each round up to a ceiling of 8 s, plus 0 to 250 ms of jitter |
 
 The unit of every length is always the Unicode code point, never the UTF-16 code unit.

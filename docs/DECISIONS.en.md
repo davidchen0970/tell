@@ -49,6 +49,17 @@ change.
 
 That is something Next.js cannot do: its rewrites do not handle socket upgrade requests.
 
+### One-time codes for identity, not passwords
+
+Each of the 3 designs has a price. A click-through link needs a location a real browser can
+reach, so both local development and CI have to arrange one, and links get prefetched by mail
+scanners often enough to matter. Passwords bring hashing, reset flows, lockout and breach
+handling as a bundle, none of which is needed to prove control of one mailbox. A one-time
+code keeps the whole flow inside the application, so the end-to-end suite can run it. The
+price is explicit: every verification sends mail, which makes rate limiting and expiry
+requirements rather than polish, and an offline environment needs an implementation that
+sends nothing.
+
 ### No zod
 
 The protocol has 3 upstream and 6 downstream types only, and the discriminated union is
@@ -120,6 +131,33 @@ the connection state machine tests: after feeding in a malformed frame, a `welco
 missing fields, an unrecognised message kind, the test still asserts that the existing
 state was not silently cleared - an interface that still looks connected is a harder
 failure to notice than a crash.
+
+### A verification response may not reveal whether an address exists
+
+The request endpoint always answers `202` with an empty body. The confirmation endpoint
+collapses 5 failures - unknown address, wrong code, expired, already used, attempts exhausted -
+into the single `invalid_code`. The same reasoning applies in both places: if a response could
+answer "does this address exist", it is an enumerable list, and the contents of that list are
+mailboxes. So `reason` keeps 2 values, and the other one, `rate_limited`, is a fact the client
+can observe anyway; hiding it would only make integration a guessing game.
+
+### Codes are stored hashed, only one is live, and wrong guesses burn it
+
+The database sits on disk, so storing codes in plaintext writes a "know the address, get in"
+window into every backup. A 10 minute expiry, a budget of 5 wrong attempts and invalidating
+the previous code on re-request each block a different path: reading old data and guessing
+slowly, replaying one captured code, or letting several codes live at once so an attacker can
+pick the convenient moment. Comparison is constant time, because otherwise the duration of a
+wrong guess leaks how many digits were right.
+
+### Sending mail is an injected interface and the local implementation sends nothing
+
+This is the same move as the server depending on 4 socket methods and history depending on 6:
+shrink an uncertain external dependency to a small interface, and tests can then observe what
+would have been sent without sending it. The local implementation writes the code to stdout
+with every line labelled as development output. A real transport is deliberately **not**
+written while we are at it: an SMTP client written without a provider or credentials is code
+nobody has exercised, and it would ship the illusion that it works.
 
 ### Sequence numbers and lineage survive restarts
 
@@ -236,7 +274,7 @@ repeats the other's content.
 
 | What is left out | Reason |
 | :--- | :--- |
-| Accounts and passwords | The minimal prototype needs an identifiable identity, not a trusted one |
+| Signing in with a password | A one-time code already proves control of a mailbox; a password would import hashing, reset flows, lockout and breach handling as a bundle |
 | Multiple rooms | 1 room already validates every path through the hub, the presence list and replay |
 | Horizontal scaling | A single local process; the external state multiple instances would need is bigger than the whole project |
 | Image and file upload | A different transport channel: uploads belong on HTTP, while ws carries only the pointer that locates what was uploaded |
@@ -256,6 +294,7 @@ decided against it" look the same in the code; only writing them down tells them
 | The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |
 | History is retained only for the most recent 200 messages | The conversation outgrows the ring buffer | Keeping the retention bounded is what avoids designing a second pagination protocol |
 | One public room | Always | 1 room is enough to validate the architecture |
+| Source-based rate limiting stops working behind a reverse proxy | Deployed behind a reverse proxy | Doing it right means naming which proxy is trusted and forwarding the real source; a half version only buys false confidence |
 
 1 constraint deserves a prominent place, because both the client and the server depend
 on it at the same time: `clientMsgId` and `tempId` must match `ID_PATTERN`
