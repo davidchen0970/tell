@@ -25,6 +25,7 @@ export type CreateReason = 'room_limit' | 'duplicate_name';
 export type OwnerReason = 'not_found' | 'not_owner' | 'deactivated';
 
 export interface Rooms {
+  ensureSystem(handle: string, name: string): RoomSummary;
   create(ownerAddress: string, name: string, visibility: RoomVisibility):
     { ok: true; room: RoomSummary } | { ok: false; reason: CreateReason };
   find(handle: string, withInactive?: boolean): RoomSummary | null;
@@ -86,6 +87,9 @@ export function openRooms(db: DatabaseSync, options: RoomOptions = {}): Rooms {
 
   const insertRoom = db.prepare(`insert into room (handle, name, owner_address, visibility, active, created_at)
                                  values (?, ?, ?, ?, 1, ?)`);
+  const insertSystemRoom = db.prepare(`insert into room (handle, name, owner_address, visibility, active, created_at)
+                                       values (?, ?, null, 'public', 1, ?)
+                                       on conflict(handle) do nothing`);
   const readRoom = db.prepare(`select handle, name, owner_address, visibility, active, created_at,
                                       (select count(*) from room_member m
                                         where m.room_handle = r.handle and m.joined_at is not null) as members
@@ -198,6 +202,16 @@ export function openRooms(db: DatabaseSync, options: RoomOptions = {}): Rooms {
   }
 
   return {
+    ensureSystem(handle, name) {
+      const stamp = now();
+      insertSystemRoom.run(handle, name, stamp);
+      const existing = find(handle, true);
+      if (existing === null) {
+        throw new Error(`系統房間 ${handle} 建立後讀不到，資料層狀態異常。`);
+      }
+      return existing;
+    },
+
     create(ownerAddress, name, visibility) {
       if (Number((ownedCount.get(ownerAddress) as { total: number }).total) >= ROOMS_PER_ACCOUNT) {
         return { ok: false, reason: 'room_limit' };

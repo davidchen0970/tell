@@ -12,6 +12,7 @@ import {
   ACCOUNT_SESSION_REVOKE_PATH,
   ACCOUNT_SESSIONS_PATH,
   DEV_SAME_MACHINE_ORIGINS,
+  SYSTEM_ROOM_HANDLE,
   MAX_FRAME_BYTES,
   MAX_HTTP_BODY_BYTES,
   SESSION_TTL_MS,
@@ -36,7 +37,8 @@ import { openSessions } from './sessions';
 import { expireSessionCookie, issueSessionCookie, readSessionCookie } from './cookies';
 import { readMailer } from './mailer';
 import { createHub, CLOSE_POLICY_VIOLATION } from './hub';
-import { openSqliteHistory } from './sqlite-history';
+import { migrateHistoryToRooms, openHistoryRegistry } from './sqlite-history';
+import { openRooms } from './rooms';
 
 const CLOSE_UNSUPPORTED_DATA = 1003;
 const FORCE_EXIT_DELAY_MS = 5_000;
@@ -110,7 +112,11 @@ function readAdministratorAddresses(): string[] {
 const ADMIN_ADDRESSES = readAdministratorAddresses();
 const DB_PATH = readDbPath();
 const db = openDatabase(DB_PATH);
-const history = openSqliteHistory(db);
+const migration = migrateHistoryToRooms(db, { databasePath: DB_PATH });
+const rooms = openRooms(db);
+rooms.ensureSystem(SYSTEM_ROOM_HANDLE, '公共大廳');
+const histories = openHistoryRegistry(db);
+const history = histories.forRoom(SYSTEM_ROOM_HANDLE);
 const accounts = openAccounts(db, {
   mailer: readMailer(process.env),
   administratorAddresses: ADMIN_ADDRESSES,
@@ -483,4 +489,10 @@ httpServer.listen(PORT, '127.0.0.1', () => {
     console.log(`[ws] 啟動指定的管理者地址 ${String(ADMIN_ADDRESSES.length)} 個`);
   }
   console.log(`[ws] 歷史存放於 ${DB_PATH === IN_MEMORY_LABEL ? '記憶體（重啟即清空）' : DB_PATH}`);
+  if (migration.needed) {
+    console.log(`[ws] 歷史表已重建為每房間 1 條序號，原本 ${String(migration.exportedRows)} 則`);
+    console.log(migration.backupFile === null
+      ? `[ws] 舊紀錄未保留：${migration.skippedReason ?? '（未說明）'}`
+      : `[ws] 舊紀錄已匯出到 ${migration.backupFile}`);
+  }
 });

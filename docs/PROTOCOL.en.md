@@ -197,6 +197,11 @@ the store creates on the **first** start and then keeps; every later start reuse
 same value. `seq` is a monotonically increasing counter that also survives restarts: it
 is never reset and a number is never handed out twice.
 
+Both values exist **once per room**: every room owns its `epoch` and its own `seq`, each starting at
+1 and never interfering. That makes "this room restarted" and "that room restarted" 2 expressible
+facts instead of one global approximation. And because each room draws its own random `epoch`, an id
+cannot collide with another room's id even though it does not carry the room anywhere.
+
 So an id does two jobs. `seq` tells a client how many messages it missed; `epoch` tells
 it whether this is still the same history at all. With only an increasing number and no
 lineage marker, a client holding `"57"` after the database was replaced would be pointing
@@ -206,7 +211,7 @@ message. A different `epoch` is exactly that case, so the answer is a full snaps
 | Situation | `historyMode` | What the client does |
 | :--- | :--- | :--- |
 | The `epoch` matches and the cursor is still inside the retained range | `delta` | Append the missing gap in order |
-| The `epoch` differs (a different database), or the cursor was evicted | `full` | Clear the list, then redraw the whole thing |
+| The `epoch` differs (a different database, or a different room), or the cursor was evicted | `full` | Clear the list, then redraw the whole thing |
 | `hello` carried no cursor (first connection) | `full` | Same as above |
 
 Gaps in `seq` are allowed and guaranteed to happen: a system announcement takes an id
@@ -332,7 +337,7 @@ to be reclaimed are the server's own.
 | :--- | :--- |
 | Name length | 24 code points |
 | Message length | 1000 code points |
-| History retention | the most recent 200 messages |
+| History retention | the most recent 200 messages per room |
 | Protocol frame length ceiling | 8192 |
 | Transport frame length ceiling | 16 KiB |
 | `hello` tolerance | 16 seconds |

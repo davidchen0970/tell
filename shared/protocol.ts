@@ -19,6 +19,8 @@ export const ROOMS_PER_ACCOUNT = 20;
 export const ROOM_MEMBERS_MAX = 50;
 export const ROOM_HANDLE_BYTES = 8;
 
+export const SYSTEM_ROOM_HANDLE = 'system';
+
 export type RoomVisibility = 'public' | 'link' | 'invite';
 
 export const ROOM_VISIBILITIES: RoomVisibility[] = ['public', 'link', 'invite'];

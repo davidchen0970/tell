@@ -292,6 +292,36 @@ word), nor the traditional variant pairs (2 spellings of the character for "curt
 meaning of the word and is not a verdict a script should be handing down. The set, the
 allowlist and where they come from are written up in `scripts/simplified-chars.json`.
 
+### Sequence numbers and restart tokens are per room, so ids need no room field
+
+There are 2 ways to add rooms: keep 1 global sequence and tag messages with a room, or give each room
+its own sequence. The second was chosen because it is the less misleading of the two: with a global
+sequence, "I have read up to 8 in this room" becomes a number shared with every other room, and the
+replay logic has to handle a gap that straddles rooms - a state that should not exist in the first
+place. One sequence per room lets "how many did I miss" speak inside the range where the question has
+meaning.
+
+The cost is stated rather than skipped: a person in 5 rooms has no global message number, and
+cross-room search, ordering and counting need their own indexes. This project has no such need today,
+so the right time to build them is when the need arrives, not now paid for in a model that is harder
+to get right.
+
+It also settles whether ids must carry a room. Because every room draws its own random `epoch`,
+`<epoch>.<seq>` cannot collide across rooms, so the client, the history table and the presence list
+keep using the same id format instead of changing the wire format once more for the room dimension.
+
+### The migration writes the old rows to a file, then rebuilds the table
+
+The history table's primary key has to go from `seq` to `(room_handle, seq)`, and SQLite cannot alter a
+primary key - the table is rebuilt. Since a rebuild is unavoidable, the old rows are exported to a
+JSON file first, which downgrades "the migration was wrong" from lost data to something a person can
+read back.
+
+Its limits are written here because it is easy to oversell: the file lands in the same directory on the
+same disk, so it guards against **this migration** going wrong and against nothing else, and it is not
+a backup system. One more honest limit: an in-memory database (tests, and `:memory:`) has no directory
+to write into, and that path says so in the startup log instead of reporting success.
+
 ### The device list shows a hash prefix, not a credential
 
 The "which devices do I have" feature has 1 side effect that is easy to miss: the list needs
