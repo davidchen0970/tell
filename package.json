@@ -16,7 +16,11 @@
     "test": "node --import tsx --test \"tests/*.test.ts\"",
     "test:e2e": "node --import tsx --test --test-timeout=60000 \"tests/e2e/*.test.ts\"",
     "test:all": "npm test && npm run test:e2e",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "npm run check:text && npm run check:status",
+    "check:text": "node scripts/check-text.mjs",
+    "check:status": "node scripts/status.mjs --check",
+    "status": "node scripts/status.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

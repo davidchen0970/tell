@@ -2,10 +2,11 @@
 
 一個最小可操作的即時聊天網頁：輸入暱稱進入公共房間，多方同時收發消息。
 
-不是界面快照 —— 斷線重連、離線期間補發、樂觀更新與拒收反饋都實現了，
-每一塊都有對應測試。範圍與刻意不做的事寫在
-[docs/PLAN.md](docs/PLAN.md)，線協議與取捨理由寫在
-[docs/PROTOCOL.md](docs/PROTOCOL.md)。
+不是介面快照 —— 斷線重連、離線期間補發、樂觀更新與拒收反饋都實現了，
+每一塊都有對應測試。取捨與理由寫在
+[docs/DECISIONS.md](docs/DECISIONS.md)，線協議的欄位語意寫在
+[docs/PROTOCOL.md](docs/PROTOCOL.md)，目前狀態在
+[docs/STATUS.md](docs/STATUS.md)。
 
 ## 跑起來
 
@@ -19,23 +20,40 @@ npm run dev
 開兩個不同的瀏覽器（或一個普通窗口加一個隱私窗口）指向
 <http://localhost:5173>，就能看到彼此的消息。
 
-`npm run dev` 會同時起兩個進程：Vite 開發服務器（5173）與 WebSocket 服務器
-（4000）。瀏覽器只連同域的 `/ws`，由 Vite 轉發到 4000，所以前端代碼裡沒有任何
-一處寫著端口號；換成正式環境時，把同一條路徑交給反向代理即可，前端不用改。
+`npm run dev` 會同時起 2 個進程：
+
+```
+瀏覽器
+  │  ws://localhost:5173/ws
+  ▼
+Vite 開發伺服器（5173）── 靜態資源 + HMR + WebSocket 代理
+  │  ws://127.0.0.1:4000/ws
+  ▼
+WebSocket 伺服端（4000）
+  ├─ hub      連線註冊、房間成員、廣播
+  └─ history  記憶體 ring buffer，保留最近 200 則
+```
+
+瀏覽器只連同域的 `/ws`，由 Vite 轉發到 4000，所以前端原始碼裡沒有任何一處寫著
+連接埠號；換成正式環境時，把同一條路徑交給反向代理即可，前端不用改。
 
 ## 驗證
 
 ```bash
-npm run typecheck   # 全部源碼，嚴格模式
-npm test            # 110 項單元測試，約 170 ms，不開端口
+npm run typecheck   # 全部原始碼，嚴格模式
+npm test            # 單元測試：純同步、不開連接埠，秒級跑完
 npm run test:e2e    # 端到端：自己起一個伺服端實例，含優雅關閉
+npm run check       # 文字與文件一致性檢查，含狀態數字是否過期
 npm run build       # 前端打包
 ```
 
 `test` 與 `test:e2e` 分開是刻意的：前者純同步、不碰網絡，改什麼都可以秒級跑一次；
-後者要起進程、開端口，留給提交前與 CI。兩者都要過，`npm run test:all` 一次跑完。
+後者要起進程、開連接埠，留給提交前與 CI。兩者都要過，`npm run test:all` 一次跑完。
 
-端到端測試裡有一條走 Vite 代理（`ws://localhost:5173/ws`）。它只在開發服務器
+測試數量與涵蓋範圍不在這裡抄一份。抄 1 遍就有了第 2 份需要同步的真相，而它必定
+會過期；那些數字在 [docs/STATUS.md](docs/STATUS.md)，由 `npm run status` 產生。
+
+端到端測試裡有一條走 Vite 代理（`ws://localhost:5173/ws`）。它只在開發伺服器
 正在運行時執行，因為那條路徑本身需要 Vite 在場；其餘用例都連自己起的實例，
 不依賴 `npm run dev`。
 
@@ -43,20 +61,34 @@ npm run build       # 前端打包
 
 ```
 shared/          前後端唯一的共用真相：線協議、限制值、輸入驗證與規範化
-server/          WebSocket 服務端（ws）。hub 管房間，history 管內存歷史與補發
-src/lib/         連接狀態機（不碰 React、不碰 socket，因此可完整測試）
+server/          WebSocket 伺服端（ws）。hub 管房間，history 管記憶體歷史與補發
+src/lib/         連線狀態機（不碰 React、不碰 socket，因此可完整測試）
 src/hooks/       狀態機與真實 WebSocket 之間的唯一接縫
-src/components/  界面
+src/components/  介面
 tests/           單元測試；tests/e2e/ 端到端
-docs/            計劃與協議文檔
+docs/            狀態、下一步、決策、協議
+scripts/         維護用檢查
 ```
 
-`shared/` 是這個項目裡最重要的一個目錄：前端算「還能打幾個字」與服務端決定
+`shared/` 是這個專案裡最重要的一個目錄：前端算「還能打幾個字」與伺服端決定
 「要不要拒收」用的是同一批函數、同一組上限。兩邊各寫一份遲早會分叉，分叉後的
-症狀是用戶點了送出卻被拒收，而兩邊都認為自己沒錯。
+症狀是使用者點了送出卻被拒收，而兩邊都認為自己沒錯。
+
+## 文件怎麼分
+
+| 檔案 | 只寫什麼 |
+| :--- | :--- |
+| `README.md` | 怎麼跑、怎麼驗證 |
+| `docs/STATUS.md` | 做到哪 |
+| `docs/ROADMAP.md` | 下一步，以及動碼之前要先拍板的協議決策 |
+| `docs/DECISIONS.md` | 為什麼這樣做，含刻意不做的事與已知限制 |
+| `docs/PROTOCOL.md` | 線協議的欄位語意 |
+
+分界的判準是時效：會因為「又完成了一件事」而需要修改的內容，不寫進不會過期的
+文件。所以同 1 條資訊只有 1 個落點，其他地方給連結不重複內容。
 
 ## 已知邊界
 
-重連後極少數消息可能重複（寧可重複也不靜默丟失）、名稱後綴只看當前在線成員、
-歷史只留在內存、只有一個公開房間。每條的觸發條件、取捨理由與日後接回的位置
-都列在 [docs/PLAN.md 第十四節](docs/PLAN.md)。
+重連後極少數訊息可能重複（寧可重複也不靜默丟失）、名稱後綴只看當前在線成員、
+歷史只留在記憶體、只有 1 個公開房間。每條的觸發條件與取捨理由都列在
+[docs/DECISIONS.md 第五節](docs/DECISIONS.md)。
