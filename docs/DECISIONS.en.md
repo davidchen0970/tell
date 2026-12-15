@@ -292,6 +292,24 @@ word), nor the traditional variant pairs (2 spellings of the character for "curt
 meaning of the word and is not a verdict a script should be handing down. The set, the
 allowlist and where they come from are written up in `scripts/simplified-chars.json`.
 
+### The default origin allowlist means "this machine", not "http on this machine"
+
+`Origin` is written by the browser from the page address and page code cannot change it, so the one
+fact the allowlist can read from it is where the page was loaded from. The `localhost` and
+`127.0.0.1` origins can only appear when the page really was loaded from a port on the user's own
+machine, which makes trusting them the same judgement as trusting the http entries that were already
+there - and "the same" understates it, since an http entry is plaintext on a shared network and an
+https one is not. The https form is not a theory either: remote development tooling presents a
+development port it forwards itself as `https://localhost:<port>`, and that is what was measured
+inside a codespace. What the allowlist exists to stop is a page living on somebody else's machine,
+and same-machine addresses do not change that.
+
+`ALLOWED_ORIGINS` **replaces** the built-in list rather than extending it, and that stays deliberate:
+a real deployment should carry 1 complete list instead of adding 1 entry to a development default and
+assuming the rest of it disappeared. The price is that 1 settings file has to name both the
+development and the external origins, which is why the codespace generation step writes out both
+halves instead of assuming the built-in list is still in effect.
+
 ## 3. The 3 traps handled in advance
 
 ### React StrictMode double mounting

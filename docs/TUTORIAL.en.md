@@ -243,15 +243,18 @@ deleted (see section 2 of [ROADMAP](ROADMAP.en.md)).
 | `npm run status` | regenerates the state numbers (never edit that block by hand) |
 | `npm run build` | bundles, and type checks on the way |
 
-One end-to-end case goes through the client development proxy, so it only runs when that server
-is present and otherwise reports **skipped** rather than passed. Skipped and passed have to be
-told apart, or that case spends its life supplying false reassurance.
+One end-to-end case goes through the client development proxy, so it only runs when both that
+server and the real-time server behind it are present, and otherwise reports **skipped** rather
+than passed, naming in that same line which of the 2 is missing. Skipped and passed have to be told
+apart, or that case spends its life supplying false reassurance; a skip that cannot explain itself
+is how "you left 1 service down" gets read as a red light.
 
 ## 6. When something is wrong, in this order
 
 | Symptom | Check first | Most of the time it means |
 | :--- | :--- | :--- |
 | The page stays on "connecting" | does `curl -s http://127.0.0.1:4000/health` answer | the server is not up, or it bound an address the proxy is not aiming at |
+| A refused-origin line appears in the server output | is that origin in the allowlist in the startup banner | the page was loaded from an address the list does not name, so the connection is refused at the handshake |
 | `EADDRINUSE` | `ss -ltnp \| grep 4000` | a server is already running; stop it or move port |
 | Startup refused by a project lock | the PID in the message | another client development server owns this project |
 | Requests keep answering `429` | `retryAfterMs` in the body | the limiter, not a defect |
@@ -272,37 +275,50 @@ container ships Node 24, and the dependencies are installed by the time it is cr
 * It uses a Node 24 image, because `node:sqlite` is the minimum (see section 1).
 * It ran `npm ci`.
 * It writes 1 `.env`, and only when both conditions hold: this really is a codespace, and `.env`
-  did not exist before. What goes in is this codespace's public origin, plus a `Secure` marker on
-  the credential; the meaning of each variable stays in the configuration section of
-  [README](../README.en.md) and is not repeated here.
+  did not exist before. What goes in is this codespace's public origin **plus** the 4 built-in
+  same-machine addresses, because naming a list replaces it rather than extending it - the reasoning
+  is in [DECISIONS](DECISIONS.en.md) - and a `Secure` marker on the credential. The meaning of each
+  variable stays in the configuration section of [README](../README.en.md) and is not repeated here.
 * An existing `.env` is never overwritten, so anything you added there is safe. Outside a
   codespace the step does nothing at all, so local behaviour is exactly what it was.
 
 ### Starting and which address to open
 
-Run `npm run dev` in the terminal inside the container, copy the address on the 5173 row of the
-PORTS panel, and open it in a browser. 4000 deliberately does not open a preview: the client only
-ever connects to `/ws` on the same site, so a preview of 4000 shows you the server's own paths and
-tells you nothing about operating the room.
+Run `npm run dev` in the terminal inside the container. There are 2 ways to open the page, and what
+the allowlist has to recognise is **the address in the browser's URL bar**, not the address the
+server bound to:
 
-The origin list the server prints should be the address you just copied, starting with https. If it
-prints the 2 local defaults instead, `.env` did not take effect - the usual reasons are that `.env`
-already existed, or that the remote environment is not Codespaces.
+* The editor's own port forwarding presents the page at `https://localhost:5173`. That origin is
+  already in the built-in list, so the room works with no configuration at all.
+* The preview URL copied from the PORTS panel presents the page at
+  `https://<codespace name>-5173.<forwarding domain>`. That origin can only be known at creation
+  time, so it has to come from `.env`; without it the page loads normally and the real-time
+  connection is the part that fails.
+
+4000 deliberately does not open a preview: the client only ever connects to `/ws` on the same site,
+so a preview of 4000 shows you the server's own paths and tells you nothing about operating the room.
+
+Which one you are on is visible in the origin list the server prints: `localhost` and `127.0.0.1`
+only means `.env` did not take effect, and opening the preview URL then produces the refused-origin
+line; an extra external address in that list means it did. The usual reasons for `.env` not taking
+effect are that the file already existed, or that this codespace was created before the container
+configuration existed - in that case the container has to be rebuilt for the creation step to run.
 
 ### The 2 messages that will block you
 
 | Message | What it means | How to check |
 | :--- | :--- | :--- |
 | `Blocked request. This host ("...") is not allowed.` | the client's host guard does not know this public address | does the port in the `.env` line match the port in the URL bar |
-| The page stays on "connecting" while the server is clearly running | the origin allowlist refused the real-time connection | compare the origins in the server's startup banner with the preview URL |
+| The page stays on "connecting" while the server is clearly running | the origin allowlist refused the real-time connection | compare the origin in the server's refused-origin line with the list in its startup banner |
 
 ### 4 things that differ inside a codespace
 
 * The preview URL is https, so the generated settings mark the credential `Secure`. If you change
   that port's protocol to http, the credential stops travelling with requests and section 4's
   manual cookie looks like it does nothing.
-* In section 4 the site you add the cookie on is `<codespace name>-5173.<forwarding domain>`, not
-  `127.0.0.1` and not `localhost`.
+* In section 4 the site you add the cookie on is whichever origin you opened the page from:
+  `localhost` for the editor's forward, `<codespace name>-5173.<forwarding domain>` for the preview
+  URL, and a browser does not let those 2 see each other's cookies.
 * A forwarded port is private by default: only a browser carrying your own GitHub identity gets
   through. Testing with another person means making that port public or organization-visible, which
   also means anyone who knows the URL can enter the room.
@@ -312,12 +328,14 @@ already existed, or that the remote environment is not Codespaces.
 
 ### What this section measured and what it did not
 
-There is no real codespace on this machine, so the line has to be drawn honestly. Measured: the
-client allows this codespace's host and answers 200, another host gets 403 with the message above;
-the origin allowlist answers 202 for this codespace's origin and 403 for someone else's; a
-real-time connection through the development proxy was completed once. Not done: pressing the
-preview URL inside your codespace. That is the last step for you to confirm on the first start, and
-the table above is what tells you which link failed.
+The line has to be drawn clearly, because the first version of this section carried 1 assumption
+that was never tested. 3 things are measured: a real codespace was started and its page came from
+the editor's own port forward, so its origin was `https://localhost:5173`, and that origin was
+refused at the time; after the https same-machine addresses joined the built-in list, the same
+origin is accepted while an external one still gets 403; and the client's host guard plus the origin
+allowlist answer 200/403 and 202/403 for this codespace's address versus someone else's. Still not
+measured: finishing a room session through the preview URL, which needs `.env` to be in effect -
+the section above is how to tell whether it is.
 
 ## 8. Facts this page deliberately does not repeat
 
