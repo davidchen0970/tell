@@ -10,6 +10,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { DEV_HOST, DEV_PORT, WS_PATH, seqOf } from '../../shared/protocol.ts';
+import { devProxy, httpTargetOf } from '../../vite.config.ts';
 import { parseServerMessage } from '../../shared/validate.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
@@ -222,15 +223,27 @@ async function waitHealthy(server: ManagedServer, port: number): Promise<void> {
   }
 }
 
-async function isProxyAlive(): Promise<boolean> {
+async function answersAt(url: string): Promise<boolean> {
   try {
-    const response = await fetch(`http://${DEV_HOST}:${String(DEV_PORT)}/`, {
-      signal: AbortSignal.timeout(1500),
-    });
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
     return response.ok;
   } catch {
     return false;
   }
+}
+
+const proxyUpstreamUrl = (): string =>
+  `${httpTargetOf(devProxy(process.env)[WS_PATH]?.target ?? '')}/health`;
+
+async function missingProxyDependency(): Promise<string | undefined> {
+  if (!(await answersAt(`http://${DEV_HOST}:${String(DEV_PORT)}/`))) {
+    return `the dev server is not up on ${DEV_HOST}:${String(DEV_PORT)}`;
+  }
+  const upstream = proxyUpstreamUrl();
+  if (!(await answersAt(upstream))) {
+    return `the dev server is up, but the real-time server it proxies to is not answering ${upstream}`;
+  }
+  return undefined;
 }
 
 const tag = (label: string): string =>
@@ -389,12 +402,12 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('the path through the Vite proxy behaves the same as connecting directly', async (t) => {
-    const alive = await isProxyAlive();
-    if (!alive && REQUIRE_PROXY) {
-      throw new Error('the proxy path is required, but 5173 did not answer: the dev server is not up');
+    const missing = await missingProxyDependency();
+    if (missing !== undefined && REQUIRE_PROXY) {
+      throw new Error(`the proxy path is required, but ${missing}`);
     }
-    if (!alive) {
-      t.skip('the dev server is absent, so the proxy path was not exercised this round');
+    if (missing !== undefined) {
+      t.skip(`${missing}, so the proxy path was not exercised this round`);
       return;
     }
     const proxied = new RoomClient(PROXY_URL);
