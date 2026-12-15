@@ -68,14 +68,21 @@ this file is filed by shelf life, and the semantics of protocol fields do not li
     a request to rename, rather than taking the name back by force.
 
 
-### The 2 multiple-room questions still open
+13. The sequence space and the "the server restarted" token both become **1 per room**: re-entering
+    the same room tells the client accurately that this room restarted, and rooms do not interfere.
+    This is a protocol change and lands together with the sequence split - it cannot be done twice.
+14. The order is **sign in first, then choose a name**, and the name belongs to the account: the same
+    account keeps its name across browsers, so "rename" becomes 1 entry in account settings instead of
+    a step repeated on every entry. This overturns today's assumption that a name is a display label
+    living in a browser, which is why it lands in the same phase as the home page - there will be no
+    half-committed intermediate state.
 
-1. Whether `epoch` becomes 1 per room or stays global once the sequence number is per room. This
-   decides whether a client re-entering the same room can tell that the server restarted.
-2. What the 1st page shows a person who is not signed in. Today it asks for a name, which is a
-   display nickname in the protocol, and once signing in is mandatory, "name first then sign in"
-   and "sign in then name" are 2 different first impressions - they also decide whether a nickname
-   belongs to an account.
+### Nothing about the room phase is undecided any more
+
+The 2 questions that were listed here are closed by items 13 and 14. What remains is implementation
+and migration only, and that makes the real risk plain: it is the single act of splitting the
+sequence numbers and the restart token at the same time, whose symptoms show only on reconnect, so
+it has to land with its tests and its documents in the same phase.
 
 3 of the previous 4 questions converged with these decisions: `hello` carries the room, presence is
 per room, and the rate limit counts by identity. The price of that last 1 is recorded here because
