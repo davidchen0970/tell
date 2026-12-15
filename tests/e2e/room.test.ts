@@ -1,0 +1,416 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+import { parseServerMessage } from '../../shared/validate.ts';
+import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
+
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const PROXY_URL = 'ws://localhost:5173/ws';
+const READY_TIMEOUT_MS = 25_000;
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      probe.close(() => {
+        resolve(port);
+      });
+    });
+  });
+}
+
+class RoomClient {
+  readonly frames: ServerMessage[] = [];
+  private readonly socket: WebSocket;
+  private readonly opened: Promise<void>;
+  private settleOpen: (() => void) | null = null;
+  private failOpen: ((reason: Error) => void) | null = null;
+  private closeCode: number | null = null;
+  private rejectedStatus: number | null = null;
+
+  constructor(url: string, origin?: string) {
+    this.socket = origin === undefined ? new WebSocket(url) : new WebSocket(url, { origin });
+
+    this.opened = new Promise<void>((resolve, reject) => {
+      this.settleOpen = () => {
+        this.settleOpen = null;
+        this.failOpen = null;
+        resolve();
+      };
+      this.failOpen = (reason: Error) => {
+        this.settleOpen = null;
+        this.failOpen = null;
+        reject(reason);
+      };
+    });
+    this.opened.catch(() => undefined);
+
+    this.socket.once('open', () => {
+      this.settleOpen?.();
+    });
+    this.socket.on('error', (error: Error) => {
+      this.failOpen?.(error);
+    });
+    this.socket.on('unexpected-response', (_req: ClientRequest, response: IncomingMessage) => {
+      this.rejectedStatus = response.statusCode ?? 0;
+      this.failOpen?.(new Error(`握手被拒絕：HTTP ${String(this.rejectedStatus)}`));
+    });
+    this.socket.on('close', (code: number) => {
+      this.closeCode = code;
+      this.failOpen?.(new Error(`連線在就緒前結束（code ${String(code)}）`));
+    });
+    this.socket.on('message', (data: Buffer) => {
+      const frame = parseServerMessage(data.toString());
+      if (frame !== null) {
+        this.frames.push(frame);
+      }
+    });
+  }
+
+  open(): Promise<void> {
+    return this.opened;
+  }
+
+  async hello(
+    tempId: string,
+    name: string,
+    extra: Record<string, unknown> = {},
+  ): Promise<WelcomeMessage> {
+    await this.open();
+    this.socket.send(JSON.stringify({ type: 'hello', tempId, name, ...extra }));
+    const frame = await this.waitFor((candidate) => candidate.type === 'welcome');
+    if (frame === null || frame.type !== 'welcome') {
+      assert.fail(`沒有收到 welcome（tempId=${tempId}）`);
+    }
+    return frame;
+  }
+
+  sendText(clientMsgId: string, text: string): void {
+    this.socket.send(JSON.stringify({ type: 'chat', clientMsgId, text }));
+  }
+
+  sendRaw(payload: string): void {
+    this.socket.send(payload);
+  }
+
+  sendBinary(payload: string): void {
+    this.socket.send(Buffer.from(payload));
+  }
+
+  waitFor(pred: (frame: ServerMessage) => boolean, ms = 5000): Promise<ServerMessage | null> {
+    const existing = this.frames.find(pred);
+    if (existing !== undefined) {
+      return Promise.resolve(existing);
+    }
+    return new Promise((resolve) => {
+      const onFrame = () => {
+        const found = this.frames.find(pred);
+        if (found !== undefined) {
+          clearTimeout(timer);
+          this.socket.off('message', onFrame);
+          resolve(found);
+        }
+      };
+      const timer = setTimeout(() => {
+        this.socket.off('message', onFrame);
+        resolve(null);
+      }, ms);
+      this.socket.on('message', onFrame);
+    });
+  }
+
+  waitForClose(ms = 5000): Promise<number | null> {
+    if (this.closeCode !== null) {
+      return Promise.resolve(this.closeCode);
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ms);
+      this.socket.once('close', (code: number) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+    });
+  }
+
+  waitForRejection(ms = 5000): Promise<number | null> {
+    if (this.rejectedStatus !== null) {
+      return Promise.resolve(this.rejectedStatus);
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ms);
+      this.socket.once('unexpected-response', () => {
+        clearTimeout(timer);
+        resolve(this.rejectedStatus);
+      });
+    });
+  }
+
+  close(): void {
+    this.socket.close();
+  }
+
+  terminate(): void {
+    this.socket.terminate();
+  }
+}
+
+interface ManagedServer {
+  child: ChildProcess;
+  logs: string[];
+}
+
+function startServer(port: number): ManagedServer {
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const logs: string[] = [];
+  child.stdout?.setEncoding('utf8');
+  child.stderr?.setEncoding('utf8');
+  child.stdout?.on('data', (chunk: string) => logs.push(chunk));
+  child.stderr?.on('data', (chunk: string) => logs.push(chunk));
+  return { child, logs };
+}
+
+async function healthy(port: number): Promise<boolean> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${String(port)}/health`);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function waitHealthy(server: ManagedServer, port: number): Promise<void> {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  for (;;) {
+    if (server.child.exitCode !== null) {
+      throw new Error(
+        `伺服端提前退出（code ${String(server.child.exitCode)}）：\n${server.logs.join('')}`,
+      );
+    }
+    if (await healthy(port)) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`伺服端未在 ${String(READY_TIMEOUT_MS)} ms 內就緒：\n${server.logs.join('')}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
+
+async function isProxyAlive(): Promise<boolean> {
+  try {
+    const response = await fetch('http://localhost:5173/', { signal: AbortSignal.timeout(1500) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+const tag = (label: string): string =>
+  `${label}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+describe('端到端：兩個真實連線收得到彼此', () => {
+  let server: ManagedServer | null = null;
+  let wsUrl = '';
+
+  before(async () => {
+    const port = await freePort();
+    wsUrl = `ws://127.0.0.1:${String(port)}/ws`;
+    server = startServer(port);
+    await waitHealthy(server, port);
+  });
+
+  after(() => {
+    server?.child.kill('SIGKILL');
+  });
+
+  it('雙向收發，且兩邊看到同一個訊息 id', async () => {
+    const a = new RoomClient(wsUrl);
+    const b = new RoomClient(wsUrl);
+    await a.hello('t_a', '甲');
+    await b.hello('t_b', '乙');
+
+    const text = tag('甲到乙');
+    a.sendText('m_a1', text);
+
+    const atB = await b.waitFor((frame) => frame.type === 'chat' && frame.entry.text === text);
+    const atA = await a.waitFor((frame) => frame.type === 'chat' && frame.entry.clientMsgId === 'm_a1');
+    assert.ok(atB !== null && atB.type === 'chat');
+    assert.ok(atA !== null && atA.type === 'chat');
+    assert.equal(atB.entry.id, atA.entry.id);
+    assert.equal(atB.entry.senderName, '甲');
+
+    const reply = tag('乙到甲');
+    b.sendText('m_b1', reply);
+    assert.notStrictEqual(
+      await a.waitFor((frame) => frame.type === 'chat' && frame.entry.text === reply),
+      null,
+    );
+
+    a.close();
+    b.close();
+  });
+
+  it('加入與離開都只公告給其他人', async () => {
+    const first = new RoomClient(wsUrl);
+    await first.hello('t_first', '先來者');
+
+    const second = new RoomClient(wsUrl);
+    const secondWelcome = await second.hello('t_second', '後來者');
+    assert.equal(secondWelcome.members.length, 2);
+
+    const joined = await first.waitFor(
+      (frame) => frame.type === 'system' && frame.entry.text.includes('後來者'),
+    );
+    assert.ok(joined !== null && joined.type === 'system');
+    assert.equal(joined.entry.kind, 'joined');
+    assert.equal(
+      second.frames.some((frame) => frame.type === 'system'),
+      false,
+    );
+
+    second.close();
+    const left = await first.waitFor((frame) => frame.type === 'system' && frame.entry.kind === 'left');
+    assert.notStrictEqual(left, null);
+    first.close();
+  });
+
+  it('重連後只補發沒收到的部分', async () => {
+    const anchor = new RoomClient(wsUrl);
+    const anchorWelcome = await anchor.hello('t_anchor', '常駐者');
+
+    const flaky = new RoomClient(wsUrl);
+    await flaky.hello('t_flaky', '浮動者');
+    const beforeText = tag('斷線前');
+    anchor.sendText('f1', beforeText);
+    const seen = await flaky.waitFor((frame) => frame.type === 'chat' && frame.entry.text === beforeText);
+    assert.ok(seen !== null && seen.type === 'chat');
+    const knownSeq = Number(seen.entry.id.split('.')[1]);
+
+    flaky.terminate();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    const duringText = tag('斷線期間');
+    anchor.sendText('f2', duringText);
+    await anchor.waitFor((frame) => frame.type === 'chat' && frame.entry.text === duringText);
+
+    const back = new RoomClient(wsUrl);
+    const welcome = await back.hello('t_flaky', '浮動者', {
+      knownEpoch: anchorWelcome.epoch,
+      knownSeq,
+    });
+
+    assert.equal(welcome.historyMode, 'delta');
+    assert.deepEqual(welcome.history.map((entry) => entry.text), [duringText]);
+    anchor.close();
+    back.close();
+  });
+
+  it('白名單外的來源會被 403 拒絕，而不是靜默斷線', async () => {
+    const evil = new RoomClient(wsUrl, 'http://evil.example');
+
+    assert.equal(await evil.waitForRejection(), 403);
+    evil.terminate();
+  });
+
+  it('binary 影格以 1003 關閉', async () => {
+    const client = new RoomClient(wsUrl);
+    await client.hello('t_bin', '二進位');
+    client.sendBinary('這不是 JSON');
+
+    assert.equal(await client.waitForClose(), 1003);
+  });
+
+  it('超過傳輸框架上限時由傳輸層直接關線', async () => {
+    const client = new RoomClient(wsUrl);
+    await client.hello('t_big', '超大者');
+    client.sendRaw(JSON.stringify({ type: 'chat', clientMsgId: 'big', text: 'a'.repeat(40_000) }));
+
+    assert.equal(await client.waitForClose(), 1009);
+  });
+
+  it('洗版會撞到速限，且拒收時帶回 clientMsgId', async () => {
+    const client = new RoomClient(wsUrl);
+    await client.hello('t_spam', '洗版者');
+    for (let index = 0; index < 40; index += 1) {
+      client.sendText(`s${String(index)}`, tag('刷'));
+    }
+
+    const rejected = await client.waitFor((frame) => frame.type === 'error' && frame.code === 'rate_limited');
+    assert.ok(rejected !== null && rejected.type === 'error');
+    assert.notStrictEqual(rejected.clientMsgId, undefined);
+    client.close();
+  });
+
+  it('一個人被限流不會影響其他人發送', async () => {
+    const noisy = new RoomClient(wsUrl);
+    const quiet = new RoomClient(wsUrl);
+    await noisy.hello('t_noisy', '吵的人');
+    await quiet.hello('t_quiet', '安靜的人');
+    for (let index = 0; index < 45; index += 1) {
+      noisy.sendText(`n${String(index)}`, tag('刷'));
+    }
+
+    const mine = tag('我還發得出去');
+    quiet.sendText('q1', mine);
+    assert.notStrictEqual(
+      await quiet.waitFor((frame) => frame.type === 'chat' && frame.entry.text === mine),
+      null,
+    );
+    noisy.close();
+    quiet.close();
+  });
+
+  it('經 Vite 代理的路徑與直連行為一致', async () => {
+    const alive = await isProxyAlive();
+    if (!alive) {
+      return;
+    }
+    const proxied = new RoomClient(PROXY_URL);
+    const welcome = await proxied.hello('t_proxy', '代理者');
+    assert.equal(welcome.self.name, '代理者');
+
+    const text = tag('經代理');
+    proxied.sendText('p1', text);
+    const echoed = await proxied.waitFor(
+      (frame) => frame.type === 'chat' && frame.entry.text === text,
+    );
+    assert.notStrictEqual(echoed, null);
+    proxied.close();
+  });
+});
+
+describe('端到端：優雅關閉', () => {
+  it('關閉前先告知客戶端原因，再以 1001 收線', async () => {
+    const port = await freePort();
+    const server = startServer(port);
+    try {
+      await waitHealthy(server, port);
+
+      const client = new RoomClient(`ws://127.0.0.1:${String(port)}/ws`);
+      await client.hello('t_bye', '留守者');
+
+      server.child.kill('SIGTERM');
+
+      const notice = await client.waitFor(
+        (frame) => frame.type === 'error' && frame.code === 'server_closing',
+      );
+      assert.ok(notice !== null && notice.type === 'error');
+      assert.ok(notice.message.length > 0);
+      assert.equal(await client.waitForClose(), 1001);
+    } finally {
+      server.child.kill('SIGKILL');
+    }
+  });
+});
