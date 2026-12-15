@@ -352,7 +352,7 @@ describe('訊息廣播', () => {
       assert.fail('應該留下一則歷史');
     }
 
-    assert.ok(seqOf(entry.id) > 1, '進入房間的公告已先占掉序號');
+    assert.ok(seqOf(entry.id) > 1, '進入房間的公告已先佔掉序號');
   });
 
   it('送出的文字是經過正則化的版本，不是原始輸入', () => {
@@ -392,7 +392,7 @@ describe('訊息廣播', () => {
     assert.equal(socket.terminated, false);
   });
 
-  it('未識別身分前先送 chat 不會被當成已上線的人广播出去', () => {
+  it('未識別身分前先送 chat 不會被當成已上線的人廣播出去', () => {
     const { hub } = makeHub();
     const member = join(hub, 't_1', '小明');
     const ghost = new FakeSocket();
