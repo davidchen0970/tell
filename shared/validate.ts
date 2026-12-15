@@ -383,6 +383,55 @@ function recordOf(raw: string): Record<string, unknown> | null {
   return parsed as Record<string, unknown>;
 }
 
+export function parseLogin(raw: string): HttpOutcome<{ address: string; password: string }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const address = parseAddress(body['address']);
+  if (address === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const password = body['password'];
+  if (typeof password !== 'string') {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: { address, password } };
+}
+
+export function parsePasswordSet(
+  raw: string,
+): HttpOutcome<{ currentPassword: string | null; newPassword: string }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const current = body['currentPassword'];
+  if (current !== undefined && current !== null && typeof current !== 'string') {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const parsed = parsePassword(body['newPassword']);
+  if (!parsed.ok) {
+    return { ok: false, reason: parsed.reason };
+  }
+  return {
+    ok: true,
+    value: { currentPassword: typeof current === 'string' ? current : null, newPassword: parsed.value },
+  };
+}
+
+export function parseAdminReset(raw: string): HttpOutcome<{ address: string }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const address = parseAddress(body['address']);
+  if (address === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: { address } };
+}
+
 export function parseVerifyRequest(raw: string): HttpOutcome<{ address: string }> {
   const body = recordOf(raw);
   if (body === null) {

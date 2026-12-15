@@ -128,10 +128,11 @@ Pass --bypass-lock to bypass this check.
 | :--- | :--- | :--- |
 | `/verify/request` | `POST` | `202` 空回應，不論這個地址之前有沒有申請過 |
 | `/verify/confirm` | `POST` | `200 {"verified":true}`，並用 `Set-Cookie` 給你 1 份憑證 |
-| `/verify/session` | `GET` | `200 {"verified":true}` 或 `{"verified":false}` |
+| `/verify/session` | `GET` | 有憑證 `200 {"verified":true,"passwordSet":…,"role":…}`；沒有 `{"verified":false}` |
 | `/verify/session` | `DELETE` | `204`，並讓憑證過期 |
 
-地址與驗證碼的細節（長度、效期、失敗原因的形狀）在 [PROTOCOL](PROTOCOL.md)。
+地址與驗證碼的細節（長度、效期、失敗原因的形狀）在 [PROTOCOL](PROTOCOL.md)。密碼、
+改密碼與管理者重設另有 3 個端點，它們的請求與回應形狀同樣只在 PROTOCOL 那 1 份，這裡不重複。
 
 ### 一步步做
 
@@ -171,7 +172,8 @@ cookie 檔。
      -d '{"address":"you@example.com","code":"123456"}'
    ```
 
-   第 1 條是 `{"verified":true}`；第 2 條是 `403 {"verified":false,"reason":"invalid_code"}`，
+   第 1 條是 `{"verified":true,"passwordSet":false,"role":"member"}`；第 2 條是
+   `403 {"verified":false,"reason":"invalid_code"}`，
    因為驗證碼用過就作廢。
 
 4. 簽出：

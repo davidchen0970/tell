@@ -113,7 +113,7 @@ purpose: if the response could distinguish "this address exists" from "this addr
 not", the endpoint becomes an enumerable list, and the contents of that list are email
 addresses.
 
-`reason` has exactly 2 values, `invalid_code` and `rate_limited`. The first leaks no
+The `reason` value of those 2 endpoints has exactly 2 values, `invalid_code` and `rate_limited`. The first leaks no
 existence information. The second is observable anyway - the client waits - so hiding it
 would only make integration harder to guess.There are only 3 non-2xx answers, and each says something that cannot reveal existence.
 `400 invalid_request` means the shape is wrong - broken JSON, an invalid address, a code
@@ -123,7 +123,7 @@ address exist". `403` means the origin is not on the allowlist or the method is 
 share one address validator (`shared/validate.ts`), so a `400` should almost never appear
 in normal use; when it does, something is judging addresses on its own.
 
-## Account credential (HTTP)## Account credential (HTTP)
+## Account credential (HTTP)
 
 The credential you get after verification is a cookie, not a string handed to JavaScript.
 Named `tell.session`, with `HttpOnly`, `SameSite=Strict`, `Path=/`, and a lifetime of 30
@@ -131,7 +131,7 @@ days.
 
 | Endpoint | Request | Response |
 | :--- | :--- | :--- |
-| `GET /verify/session` | none | `200 {"verified": true}` with a live credential; `200 {"verified": false}` with none or an expired one |
+| `GET /verify/session` | none | `200 {"verified": true, "passwordSet": bool, "role": "member" \| "admin"}` with a live credential; `200 {"verified": false}` with none or an expired one |
 | `DELETE /verify/session` | none | always `204`, and the cookie expires; asking without a credential gives the same answer |
 
 `POST /verify/confirm` adds 1 `Set-Cookie` on success and its body does not change. These 3
@@ -142,11 +142,41 @@ The credential is stored hashed too: what goes out is 32 random bytes, what land
 database is their SHA-256. A leaked backup buys no usable sign-in state, which is the same
 reason a verification code is stored hashed.
 
-There are exactly 3 ways a credential dies, and each names who holds the switch: the user
+There are exactly 5 ways a credential dies, and each names who holds the switch: the user
 signs out (`DELETE`), 30 days pass, or the account accumulates more than 10 live credentials
 and the oldest is evicted. Passing a new verification does **not** invalidate credentials on
 other devices. That is a choice, not an omission; the reasoning and the price are in
 [DECISIONS](DECISIONS.en.md).
+
+
+## Password and role (HTTP)
+
+Passwords use 3 separate endpoints, all of them under the same origin allowlist and method check.
+
+| Endpoint | Request | Response |
+| :--- | :--- | :--- |
+| `POST /account/login` | `{"address": "...", "password": "..."}` | `200 {"verified": true, "passwordSet": true, "role": ...}` plus `Set-Cookie`; `403 {"verified": false, "reason": "invalid_credentials"}`; `429 rate_limited` with `retryAfterMs` |
+| `POST /account/password` | `{"currentPassword": "..." or omitted, "newPassword": "..."}`, needs a credential | `200 {"verified": true, "passwordSet": true, "revokedSessions": n}`; `400 weak_password` or `400 invalid_request`; `403 invalid_credentials` when the previous password did not match; `403 forbidden` without a credential |
+| `POST /account/admin/reset` | `{"address": "..."}`, needs an administrator credential | `200 {"cleared": bool, "revoked": n}`; `403 forbidden` for anybody who is not an administrator |
+
+`currentPassword` may be omitted only when the account has no password yet, which is the
+"first password after activating with a code" case. Omitting it on an account that does have 1
+answers `403 invalid_credentials`, not `400`: reporting "your request shape is wrong" hands an
+attacker a probe they did not have to ask for.
+
+`invalid_credentials` is shared on purpose. A wrong password, an address nobody registered and an
+account that has no password produce the **same** answer, field order included, and in the last 2
+cases the server still runs 1 real key derivation so response time cannot tell the 3 apart. This is
+the same reasoning that stops the verification endpoints from answering whether an address exists.
+
+A role has 2 values, `member` and `admin`. The administrator is not requested through the interface:
+1 address is named in the startup configuration and is promoted the first time it passes code
+verification, writing 1 audit row. `role` appears only in responses about the caller itself - its own
+session read, its own login - and changes nothing in the presence list or the broadcast frames, which
+still carry no address and no account identifier.
+
+Every action that changes a credential writes an audit row naming who did what to whom:
+`password_set`, `password_changed`, `password_reset` performed by an administrator, and `grant_admin`.
 
 ## Reconnect and history replay
 
@@ -306,6 +336,9 @@ to be reclaimed are the server's own.
 | Address length | 254 code points |
 | Credential lifetime | 30 days |
 | Live credentials per account | 10 |
+| password length | 10 to 512 code points |
+| password attempts | 10 failures per 15 minute window |
+| password hashing | scrypt, cost 32768, block 8, parallelism 1 |
 | Credential random value | 32 bytes |
 | Reconnect backoff | starts at 0.5 s, doubles each round up to a ceiling of 8 s, plus 0 to 250 ms of jitter |
 

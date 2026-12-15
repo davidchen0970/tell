@@ -1,46 +1,20 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ChildProcess } from 'node:child_process';
 import type { ClientRequest, IncomingMessage } from 'node:http';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { DEV_HOST, DEV_PORT, WS_PATH, seqOf } from '../../shared/protocol.ts';
+import { codeFromLog, freePort, startServer, stopServer, waitHealthy } from './support.ts';
+import type { ManagedServer } from './support.ts';
 import { devProxy, httpTargetOf } from '../../vite.config.ts';
 import { parseServerMessage } from '../../shared/validate.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
-const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const PROXY_URL = `ws://${DEV_HOST}:${String(DEV_PORT)}${WS_PATH}`;
-const READY_TIMEOUT_MS = 25_000;
 const REQUIRE_PROXY = process.env.TELL_E2E_REQUIRE_PROXY === '1';
-
-function stopped(server: ManagedServer): Promise<void> {
-  return new Promise((resolve) => {
-    server.child.once('exit', () => {
-      resolve();
-    });
-    server.child.kill('SIGTERM');
-  });
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      const port = typeof address === 'object' && address !== null ? address.port : 0;
-      probe.close(() => {
-        resolve(port);
-      });
-    });
-  });
-}
 
 class RoomClient {
   readonly frames: ServerMessage[] = [];
@@ -174,52 +148,6 @@ class RoomClient {
 
   terminate(): void {
     this.socket.terminate();
-  }
-}
-
-interface ManagedServer {
-  child: ChildProcess;
-  logs: string[];
-}
-
-function startServer(port: number, extraEnv: Record<string, string> = {}): ManagedServer {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
-    cwd: REPO_ROOT,
-    env: { ...process.env, PORT: String(port), DB_PATH: ':memory:', ...extraEnv },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const logs: string[] = [];
-  child.stdout?.setEncoding('utf8');
-  child.stderr?.setEncoding('utf8');
-  child.stdout?.on('data', (chunk: string) => logs.push(chunk));
-  child.stderr?.on('data', (chunk: string) => logs.push(chunk));
-  return { child, logs };
-}
-
-async function healthy(port: number): Promise<boolean> {
-  try {
-    const response = await fetch(`http://127.0.0.1:${String(port)}/health`);
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
-
-async function waitHealthy(server: ManagedServer, port: number): Promise<void> {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-  for (;;) {
-    if (server.child.exitCode !== null) {
-      throw new Error(
-        `伺服端提前退出（code ${String(server.child.exitCode)}）：\n${server.logs.join('')}`,
-      );
-    }
-    if (await healthy(port)) {
-      return;
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`the server was not ready within ${String(READY_TIMEOUT_MS)} ms:\n${server.logs.join('')}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 150));
   }
 }
 
@@ -470,7 +398,7 @@ describe('end-to-end: restarting with a database attached', () => {
       }
       const lastSeq = seqOf(echoed.entry.id);
       before.close();
-      await stopped(server);
+      await stopServer(server);
       server = null;
 
       const secondPort = await freePort();
@@ -664,31 +592,12 @@ describe('end-to-end: entering the room with a credential', () => {
   async function cookieFor(address: string): Promise<string> {
     const requested = await post('/verify/request', { address });
     assert.equal(requested.status, 202);
-    const code = await codeFromLog(server ?? undefined, address);
+    const code = await codeFromLog(server?.logs ?? [], address);
     const confirmed = await post('/verify/confirm', { address, code });
     assert.equal(confirmed.status, 200);
     const cookie = confirmed.headers.getSetCookie()[0] ?? '';
     assert.match(cookie, /^tell\.session=[A-Za-z0-9_-]{16,128}/);
     return cookie.split(';')[0] ?? '';
-  }
-
-  async function codeFromLog(target: ManagedServer | undefined, address: string): Promise<string> {
-    const pattern = new RegExp(`給 ${address.toLowerCase()} 的驗證碼是 (\\d{6})`, 'g');
-    const deadline = Date.now() + 5000;
-    for (;;) {
-      const text = (target?.logs ?? []).join('');
-      let found = '';
-      for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
-        found = match[1] ?? '';
-      }
-      if (found.length > 0) {
-        return found;
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`no verification code for ${address} in the log:\\n${text}`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
   }
 
   async function health(): Promise<{ members: number; connections: number }> {
@@ -699,7 +608,7 @@ describe('end-to-end: entering the room with a credential', () => {
   it('the cookie attributes the server accepts are hardcoded in the response', async () => {
     const confirmed = await post('/verify/request', { address: 'attrs@corp.example' });
     assert.equal(confirmed.status, 202);
-    const code = await codeFromLog(server ?? undefined, 'attrs@corp.example');
+    const code = await codeFromLog(server?.logs ?? [], 'attrs@corp.example');
     const response = await post('/verify/confirm', { address: 'attrs@corp.example', code });
     const cookie = (response.headers.getSetCookie()[0] ?? '').toLowerCase();
 
@@ -751,7 +660,7 @@ describe('end-to-end: entering the room with a credential', () => {
 
     const checking = await ask('/verify/session', 'GET', cookie);
     assert.equal(checking.status, 200);
-    assert.deepEqual(await checking.json(), { verified: true });
+    assert.deepEqual(await checking.json(), { verified: true, passwordSet: false, role: 'member' });
 
     const signedOut = await ask('/verify/session', 'DELETE', cookie);
     assert.equal(signedOut.status, 204);

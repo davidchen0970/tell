@@ -292,6 +292,35 @@ word), nor the traditional variant pairs (2 spellings of the character for "curt
 meaning of the word and is not a verdict a script should be handing down. The set, the
 allowlist and where they come from are written up in `scripts/simplified-chars.json`.
 
+### The 4 non-leaking choices inside password login
+
+**3 failures share 1 value, and the missing 2 are padded.** A wrong password, an address nobody
+registered, and an account that has no password yet answer identically; the last 2 still cost the
+server 1 real key derivation. The price is that "nobody here" also spends the full cost of 1 real derivation - which is
+what that path deliberately costs, not an accident - and what it buys is that response time is
+not an enumerable list. Same reasoning as the verification endpoints refusing to say whether an address
+exists - and worth more here, because a password is something an attacker is willing to keep trying.
+
+**The attempt budget counts per account, so an attacker can lock a person out of their own account
+for 15 minutes.** The trade-off is written down because it is real: counting per source instead
+would first punish the users behind a shared exit address or a reverse proxy, and a distributed
+guesser does not care about sources at all. The damage of a lockout is bounded (the window passes,
+and a success clears the counter) while the damage of offline guessing is not. The bounded one was
+chosen.
+
+**Omitting `currentPassword` answers 403, not 400.** If an account that already has a password is
+told "your request shape is wrong" for not carrying the old one, an attacker gains a probe without
+ever guessing a password: watch the difference between 400 and 403. A malformed request and an
+insufficient identity are 2 different facts, and here they are deliberately made the same fact to
+anyone watching from outside.
+
+**The administrator is named by the startup configuration instead of being requested through the
+interface or handed to the oldest account.** The first is reproducible, testable, and can be written
+down in a document; "the oldest account is automatically the administrator" leaves who holds the
+highest permission in the system to something nobody decided, once data has been moved around. The
+1st grant writes an audit row, because every later action by that role needs somebody able to ask
+who gave it.
+
 ### The default origin allowlist means "this machine", not "http on this machine"
 
 `Origin` is written by the browser from the page address and page code cannot change it, so the one
@@ -362,7 +391,7 @@ decided against it" look the same in the code; only writing them down tells them
 | A very small number of messages may be duplicated after reconnecting | Disconnecting after sending, before the acknowledgement arrives | Duplicates are preferred over silently losing anything; resending costs nothing, de-duplication needs extra state. The value of this row is that it gets mistaken for a bug: the usual fix is to stop resending altogether, and that is the worse behaviour |
 | Name suffixes consider only the members online right now | 2 people with the same name, one leaves and the other reloads | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration |
 | A verified account does not own its name | It re-enters the room and its name happens to be taken | Owning a name needs a "rename" action to lean on, otherwise an account that grabs a name is stuck forever; neither the interface nor the flow exists, so it is not half-built here |
-| A new verification does not invalidate credentials on other devices | A mailbox is briefly in someone else's hands and then taken back | Turning a new verification into a kick-everyone-out event pretends it is a password reset. Real revocation needs a "which devices do I have" list with controls, which is 1 feature rather than 1 flag |
+| A new verification does not invalidate credentials on other devices | A mailbox is briefly in someone else's hands and then taken back | Turning a new verification into a kick-everyone-out event pretends it is a password reset. Changing a password and an administrator reset do revoke the other credentials, but the "which devices do I have" list with its controls is still an unfinished feature rather than 1 flag |
 | Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header and degrades to an anonymous connection when it does not, with no error. There is no real browser here to test that half; the end-to-end suite can only prove the server side is correct |
 | The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |
 | Chinese still reaches the CI log | An end-to-end failure prints the server's own log, or an assertion diff carries Chinese data | That is product output and test data; translating it would mean changing the wording a user sees. Converging it needs bilingual product text first |

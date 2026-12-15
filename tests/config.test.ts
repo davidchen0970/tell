@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  ACCOUNT_PATH_PREFIX,
   DEV_HOST,
   DEV_PORT,
   DEV_SAME_MACHINE_ORIGINS,
@@ -10,8 +11,8 @@ import {
 import { codespaceHosts, devProxy, devServerOf, httpTargetOf } from '../vite.config';
 
 describe('development proxy wiring', () => {
-  it('the proxy paths are exactly the 2 paths the client and the server share', () => {
-    assert.deepEqual(Object.keys(devProxy({})), [WS_PATH, VERIFY_PATH_PREFIX]);
+  it('the proxy paths are exactly the 3 paths the client and the server share', () => {
+    assert.deepEqual(Object.keys(devProxy({})), [WS_PATH, VERIFY_PATH_PREFIX, ACCOUNT_PATH_PREFIX]);
   });
 
   it('with nothing configured the proxy points at local port 4000', () => {

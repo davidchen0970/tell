@@ -6,6 +6,9 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
 import {
+  ACCOUNT_ADMIN_RESET_PATH,
+  ACCOUNT_LOGIN_PATH,
+  ACCOUNT_PASSWORD_PATH,
   DEV_SAME_MACHINE_ORIGINS,
   MAX_FRAME_BYTES,
   MAX_HTTP_BODY_BYTES,
@@ -16,7 +19,14 @@ import {
   VERIFY_SESSION_PATH,
   WS_PATH,
 } from '../shared/protocol';
-import { parseVerifyConfirm, parseVerifyRequest } from '../shared/validate';
+import type { AccountRole } from '../shared/protocol';
+import {
+  parseAdminReset,
+  parseLogin,
+  parsePasswordSet,
+  parseVerifyConfirm,
+  parseVerifyRequest,
+} from '../shared/validate';
 import { openDatabase } from './database';
 import { openAccounts } from './accounts';
 import { openSessions } from './sessions';
@@ -83,10 +93,25 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 
 const PORT = readPort();
 const ALLOWED_ORIGINS = readAllowedOrigins();
+function readAdministratorAddresses(): string[] {
+  const raw = process.env.ADMIN_ADDRESSES;
+  if (raw === undefined) {
+    return [];
+  }
+  return raw
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+}
+
+const ADMIN_ADDRESSES = readAdministratorAddresses();
 const DB_PATH = readDbPath();
 const db = openDatabase(DB_PATH);
 const history = openSqliteHistory(db);
-const accounts = openAccounts(db, { mailer: readMailer(process.env) });
+const accounts = openAccounts(db, {
+  mailer: readMailer(process.env),
+  administratorAddresses: ADMIN_ADDRESSES,
+});
 const sessions = openSessions(db);
 const COOKIE_OPTIONS = { secure: readCookieSecure() };
 const hub = createHub({ epoch: history.epoch, history });
@@ -126,7 +151,7 @@ function handleSession(req: IncomingMessage, res: ServerResponse): void {
   }
   const token = readSessionCookie(req.headers.cookie);
   if (req.method === 'GET') {
-    sendJson(res, 200, { verified: token !== null && sessions.resolve(token) !== null });
+    sendJson(res, 200, sessionView(token));
     return;
   }
   if (req.method === 'DELETE') {
@@ -137,6 +162,125 @@ function handleSession(req: IncomingMessage, res: ServerResponse): void {
     return;
   }
   sendJson(res, 403, { verified: false, reason: 'invalid_request' });
+}
+
+function sessionView(token: string | null): {
+  verified: boolean;
+  passwordSet?: boolean;
+  role?: AccountRole;
+} {
+  const record = token === null ? null : sessions.resolve(token);
+  if (record === null) {
+    return { verified: false };
+  }
+  const view = accounts.view(record.address);
+  return {
+    verified: true,
+    passwordSet: view?.hasPassword === true,
+    role: view?.role ?? 'member',
+  };
+}
+
+async function handleAccount(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+): Promise<boolean> {
+  if (req.method !== 'POST') {
+    return false;
+  }
+  if (!originAllowed(req)) {
+    sendJson(res, 403, { verified: false, reason: 'invalid_request' });
+    return true;
+  }
+  const body = await readBody(req);
+  if (body === null) {
+    sendJson(res, 400, { verified: false, reason: 'invalid_request' });
+    return true;
+  }
+  const token = readSessionCookie(req.headers.cookie);
+  const record = token === null ? null : sessions.resolve(token);
+
+  if (pathname === ACCOUNT_LOGIN_PATH) {
+    const parsed = parseLogin(body);
+    if (!parsed.ok) {
+      sendJson(res, 400, { verified: false, reason: parsed.reason });
+      return true;
+    }
+    const outcome = await accounts.login(parsed.value.address, parsed.value.password);
+    if (!outcome.ok) {
+      if (outcome.reason === 'rate_limited') {
+        sendJson(res, 429, {
+          verified: false,
+          reason: 'rate_limited',
+          retryAfterMs: outcome.retryAfterMs ?? 0,
+        });
+        return true;
+      }
+      sendJson(res, 403, { verified: false, reason: 'invalid_credentials' });
+      return true;
+    }
+    const issued = sessions.issue(parsed.value.address);
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'set-cookie': issueSessionCookie(issued, SESSION_TTL_MS / 1000, COOKIE_OPTIONS),
+    });
+    res.end(JSON.stringify({ verified: true, passwordSet: true, role: outcome.role }));
+    return true;
+  }
+
+  if (pathname === ACCOUNT_PASSWORD_PATH) {
+    if (record === null || token === null) {
+      sendJson(res, 403, { verified: false, reason: 'forbidden' });
+      return true;
+    }
+    const parsed = parsePasswordSet(body);
+    if (!parsed.ok) {
+      sendJson(res, 400, { verified: false, reason: parsed.reason });
+      return true;
+    }
+    const view = accounts.view(record.address);
+    if (view === null) {
+      sendJson(res, 403, { verified: false, reason: 'forbidden' });
+      return true;
+    }
+    if (view.hasPassword) {
+      const current = parsed.value.currentPassword;
+      if (current === null || !(await accounts.matchesPassword(record.address, current))) {
+        sendJson(res, 403, { verified: false, reason: 'invalid_credentials' });
+        return true;
+      }
+    }
+    const set = await accounts.setPassword(record.address, parsed.value.newPassword);
+    if (!set.ok) {
+      sendJson(res, 403, { verified: false, reason: set.reason });
+      return true;
+    }
+    const others = sessions.revokeOthers(record.address, token);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ verified: true, passwordSet: true, revokedSessions: others }));
+    return true;
+  }
+
+  if (pathname === ACCOUNT_ADMIN_RESET_PATH) {
+    if (record === null || !accounts.isAdministrator(record.address)) {
+      sendJson(res, 403, { verified: false, reason: 'forbidden' });
+      return true;
+    }
+    const parsed = parseAdminReset(body);
+    if (!parsed.ok) {
+      sendJson(res, 400, { verified: false, reason: parsed.reason });
+      return true;
+    }
+    const cleared = accounts.clearPassword(parsed.value.address);
+    const revoked = sessions.revokeAll(parsed.value.address);
+    accounts.recordAdminAction(record.address, 'password_reset', parsed.value.address);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ cleared, revoked }));
+    return true;
+  }
+
+  return false;
 }
 
 async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -155,6 +299,17 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
 
   if (target.pathname === VERIFY_SESSION_PATH) {
     handleSession(req, res);
+    return;
+  }
+
+  if (
+    target.pathname === ACCOUNT_LOGIN_PATH
+    || target.pathname === ACCOUNT_PASSWORD_PATH
+    || target.pathname === ACCOUNT_ADMIN_RESET_PATH
+  ) {
+    if (!(await handleAccount(req, res, target.pathname))) {
+      sendJson(res, 403, { verified: false, reason: 'invalid_request' });
+    }
     return;
   }
 
@@ -285,5 +440,8 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 httpServer.listen(PORT, '127.0.0.1', () => {
   console.log(`[ws] 即時伺服器於 http://127.0.0.1:${String(PORT)}${WS_PATH}`);
   console.log(`[ws] epoch ${hub.epoch}，允許來源 ${[...ALLOWED_ORIGINS].join('、')}`);
+  if (ADMIN_ADDRESSES.length > 0) {
+    console.log(`[ws] 啟動指定的管理者地址 ${String(ADMIN_ADDRESSES.length)} 個`);
+  }
   console.log(`[ws] 歷史存放於 ${DB_PATH === IN_MEMORY_LABEL ? '記憶體（重啟即清空）' : DB_PATH}`);
 });

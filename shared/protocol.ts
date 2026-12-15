@@ -17,6 +17,7 @@ export const VERIFY_PATH_PREFIX = '/verify';
 export const ACCOUNT_PATH_PREFIX = '/account';
 export const ACCOUNT_LOGIN_PATH = '/account/login';
 export const ACCOUNT_PASSWORD_PATH = '/account/password';
+export const ACCOUNT_ADMIN_RESET_PATH = '/account/admin/reset';
 export const VERIFY_REQUEST_PATH = '/verify/request';
 export const VERIFY_CONFIRM_PATH = '/verify/confirm';
 export const VERIFY_SESSION_PATH = '/verify/session';
@@ -200,7 +201,7 @@ export function isSameEpoch(a: EntryId, b: EntryId): boolean {
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 512;
 
-export type AuthFailure = 'weak_password' | 'invalid_credentials' | 'password_required';
+export type AuthFailure = 'weak_password' | 'invalid_credentials' | 'password_required' | 'forbidden';
 
 export type AccountRole = 'member' | 'admin';
 

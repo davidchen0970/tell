@@ -143,11 +143,12 @@ limit, and what looks different in the room once an identity is verified.
 | :--- | :--- | :--- |
 | `/verify/request` | `POST` | `202` with an empty body, whether or not this address asked before |
 | `/verify/confirm` | `POST` | `200 {"verified":true}`, plus 1 `Set-Cookie` handing out a credential |
-| `/verify/session` | `GET` | `200 {"verified":true}` or `{"verified":false}` |
+| `/verify/session` | `GET` | `200 {"verified":true,"passwordSet":...,"role":...}` with a credential, `{"verified":false}` without |
 | `/verify/session` | `DELETE` | `204`, and the credential expires |
 
 The details of the address and the code (lengths, lifetime, the shape of a failure) are in
-[PROTOCOL](PROTOCOL.en.md).
+[PROTOCOL](PROTOCOL.en.md). Passwords, password changes and the administrator reset add 3 more
+endpoints, and their request and response shapes also live only in that 1 document.
 
 ### Step by step
 
@@ -189,7 +190,7 @@ curl keep the cookie file.
      -d '{"address":"you@example.com","code":"123456"}'
    ```
 
-   The first answers `{"verified":true}`; the second answers
+   The first answers `{"verified":true,"passwordSet":false,"role":"member"}`; the second answers
    `403 {"verified":false,"reason":"invalid_code"}`, because a code is spent once used.
 
 4. Sign out:

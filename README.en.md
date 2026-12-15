@@ -99,6 +99,7 @@ by `npm run dev:server` through Node's native `--env-file-if-exists`:
 | `DB_PATH` | the SQLite file shared by history, sequence numbers, verification codes and credentials; `:memory:` keeps them alive for one process only |
 | `MAIL_TRANSPORT` | the mail transport, of which `log` is the only one; naming anything else refuses to start |
 | `SESSION_SECURE_COOKIE` | set it to `1` to add `Secure` to the credential. The default is off because local development is http |
+| `ADMIN_ADDRESSES` | comma separated addresses; each gains the administrator role the 1st time its code is confirmed |
 
 The connection path is deliberately not configurable. It has to be agreed by the
 client, the development proxy and the server at the same time, and 3 sides each
