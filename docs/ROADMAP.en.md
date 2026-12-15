@@ -23,8 +23,18 @@ updates.
 * [ ] In the browser's network panel, not 1 message is visible that shows as sent without
       being confirmed by the server.
 * [ ] 1 complete observation of disconnect and reconnect, done in the browser: the status
-      bar moves from the lost-connection state, through the reconnecting state, back to
-      ready, with history filled back in and in the right order.
+      bar moves from the lost-connection state, through the reconnecting state, until it is
+      gone, with history filled back in and in the right order.
+
+Half of 2 of these 4 are now driven by the browser lane instead: that a message sent from 1 page
+**arrives** at the other (stutter and round-trip time stay human), and that after the server is
+killed and started again the old message is on screen **once** and the connection still carries a
+new one. The item above says "until it is gone" rather than "back to ready" because the
+implementation removes the whole status bar once the connection is ready, so there is no
+"connected" state on screen to wait for. The remaining 2 stay human only: identity surviving a
+reload means seeing the 2 values in local storage, and "nothing shows as sent without the server
+confirming" needs network events, which this lane keeps as a trace on failure rather than turning
+into an assertion.
 
 ## 2. Protocol questions to settle before code
 

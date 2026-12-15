@@ -68,12 +68,13 @@ it. CI runs it as its own job, and inside that job it is a required check rather
 
 ## What does not exist yet
 
-- No git remote: every commit exists on one machine only.
-- No tags and no change log: the version is still 0.0.0.
+- No tags and no change log: the version is still 0.0.0 and no tag exists.
 - No branch protection: the checks run in CI, but nothing yet says "red means
   it cannot be merged".
-- No identity in the interface: the credential and the room semantics are live (several
-  connections from one account are 1 member), but a user in a browser can neither see nor
-  press a single verification control.
-- No rooms: see section 2 of [ROADMAP](ROADMAP.en.md), where one protocol decision still has
-  to be taken before code.
+- No renaming from the room page: the button is on screen, but it brings up no field to type
+  into, and pressing it writes the current name back unchanged; a name is still only set in the
+  naming step on the home page.
+- No notice when revoking the credential in hand: the sentence saying it was signed out is
+  written, then overwritten by the next update in the same place, so nobody can read it.
+- No rooms: the 2 protocol questions that had to be taken first are settled, what is left is the
+  implementation and 1 data migration, see section 2 of [ROADMAP](ROADMAP.en.md).
