@@ -1,0 +1,19 @@
+{
+  "name": "tell",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:24",
+  "remoteUser": "node",
+  "features": {},
+  "forwardPorts": [5173, 4000],
+  "portsAttributes": {
+    "5173": {
+      "label": "client development server",
+      "onAutoForward": "openPreview"
+    },
+    "4000": {
+      "label": "real-time server",
+      "onAutoForward": "ignore"
+    }
+  },
+  "onCreateCommand": "npm ci",
+  "postCreateCommand": "bash .devcontainer/post-create.sh"
+}
