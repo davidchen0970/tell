@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT_MAX_LENGTH } from '../../shared/protocol';
 import { countChars, normalizeText } from '../../shared/validate';
 import { useChatSocket } from '../hooks/useChatSocket';
@@ -6,6 +6,7 @@ import type { StoredIdentity } from '../lib/identity';
 import { ConnectionBanner } from './ConnectionBanner';
 import { MessageBubble } from './MessageBubble';
 import { PresenceList } from './PresenceList';
+import { VerifyPanel } from './VerifyPanel';
 
 const PIN_THRESHOLD_PX = 80;
 
@@ -16,11 +17,14 @@ export function Chat({
   identity: StoredIdentity;
   onRename: (name: string) => void;
 }) {
-  const { snapshot, sendText } = useChatSocket({
-    tempId: identity.tempId,
-    name: identity.name,
-  });
+  const [sessionGeneration, setSessionGeneration] = useState(0);
+  const { snapshot, sendText } = useChatSocket(
+    { tempId: identity.tempId, name: identity.name },
+    sessionGeneration,
+  );
   const [draft, setDraft] = useState('');
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const onSessionChanged = useCallback(() => setSessionGeneration((current) => current + 1), []);
   const listRef = useRef<HTMLUListElement>(null);
   const pinnedRef = useRef(true);
 
@@ -78,6 +82,12 @@ export function Chat({
           改名
         </button>
       </header>
+
+      <VerifyPanel
+        open={verifyOpen}
+        onToggle={() => setVerifyOpen((current) => !current)}
+        onSessionChanged={onSessionChanged}
+      />
 
       <ConnectionBanner phase={snapshot.phase} lastError={snapshot.lastError} />
 

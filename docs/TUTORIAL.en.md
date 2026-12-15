@@ -131,9 +131,11 @@ server/data/tell.db` and restart - that file is development data and is always s
 
 ## 4. Walking through account verification by hand
 
-The interface has no verification control at all, so this is done from a terminal. The steps
-below exercise the 4 endpoints, the life of a verification code, the rate limit, and what looks
-different in the room once an identity is verified.
+The "not verified" block at the top of the page is the verification control, and everyday use
+means clicking it. This section is for 3 occasions: wanting to see what the endpoints actually do,
+writing automation, and telling an interface fault apart from an endpoint fault when the page
+misbehaves. The steps below exercise the 4 endpoints, the life of a verification code, the rate
+limit, and what looks different in the room once an identity is verified.
 
 ### The 4 endpoints
 
@@ -211,26 +213,21 @@ curl keep the cookie file.
   the usual reason step 2 fails is that you requested again and the one in your hand is already
   void, not that you mistyped it.
 
-### Getting the browser to carry the credential into the room
+### Verifying in the interface, then reading the presence list
 
-The credential is meant for a browser, but there is no button yet, so today you put it into the
-browser's cookie store by hand:
+The panel calls those same 4 endpoints; the only difference is that the browser keeps the cookie.
+After requesting, the code is still printed in the server's output - development does not send
+mail, and a button did not change that.
 
-1. Take the `tell.session` value from step 2.
-2. Open http://127.0.0.1:5173/ and, in the storage panel of the browser's developer tools, add a
-   cookie named `tell.session` with that value **on the site you are browsing** - `127.0.0.1` and
-   `localhost` are 2 separate jars, and putting it on the wrong one is the same as not putting it
-   anywhere.
-3. Reload, then open a 2nd tab and reload it too.
+What you see afterwards (this part was measured): the 2 tabs of one account are 1 entry in the
+presence list, that entry carries `verified: true`, and an unverified member has no such field at all.
+Closing one of the 2 tabs announces nothing; closing the last one announces the leave. The presence list
+shows neither your address nor any account identifier that could be tracked across name changes.
 
-What you should see (this was measured, not predicted): the 2 tabs of one account are one entry
-in the presence list, that entry carries `verified: true`, and an unverified member has no such
-field at all. Closing one of the two tabs announces nothing; closing the last one announces the
-leave. The presence list shows neither your address nor any account identifier that could be
-tracked across name changes.
-
-This is a stopgap, not an interface design. When the control exists, this section should be
-deleted (see section 2 of [ROADMAP](ROADMAP.en.md)).
+1 detail reads like a fault: the real-time connection was opened before verification, so at the
+moment the code is accepted your own presence list entry does not look changed yet. The interface rebuilds
+that connection once the identity changes; if it does not catch up, reload the page. `127.0.0.1` and
+`localhost` are also 2 cookie stores, so verifying on one does not change the other.
 
 ## 5. What to run before committing
 
@@ -259,7 +256,7 @@ is how "you left 1 service down" gets read as a red light.
 | Startup refused by a project lock | the PID in the message | another client development server owns this project |
 | Requests keep answering `429` | `retryAfterMs` in the body | the limiter, not a defect |
 | Verification keeps answering `invalid_code` | did you request again, did 10 minutes pass | the code in your hand is already void |
-| Verified, but the room does not react | which site the cookie is on, did you reload | the site does not match, or the connection was opened before verification |
+| Verified, but the presence list does not change | are the page you verified on and the page you watch the same site, did you reload | the sites differ (2 cookie stores), or that connection has not been rebuilt with the new credential |
 | Editing `.env` does nothing | was the process restarted | settings are read once, at start |
 
 ## 7. Running it in GitHub Codespaces

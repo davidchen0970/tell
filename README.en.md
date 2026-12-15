@@ -76,7 +76,7 @@ product's own wording, and the data inside tests (member names, message texts, t
 a test parses). How that line was drawn is in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 Step-by-step operation - starting, stopping, reading the code out of the log, the
-browser-side stopgap, and running it in GitHub Codespaces - is in
+the verification block, and running it in GitHub Codespaces - is in
 [docs/TUTORIAL.md](docs/TUTORIAL.md).
 
 One of the end-to-end cases goes through the Vite proxy (the same `WS_PATH`). It

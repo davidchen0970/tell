@@ -83,10 +83,10 @@ carries 1 `verified` field. Of the 3 decisions that took "there is no trusted id
 premise, items 1 and 2 have been rewritten accordingly in DECISIONS and item 3 is kept as it was
 on purpose. 3 pieces of work remain:
 
-1. The interface has no entry point at all: requesting a code, entering it, and signing out can
-   only be called from a terminal today, and `verified` has no visual representation. Once
-   accounts land, what belongs here is sign in, register and set a password - and it is phase 1
-   work either way, because otherwise every later phase has nothing to click.
+1. The entry point exists: requesting a code, entering it and signing out are all done from the
+   verification block at the top of the page, and `verified` is visible. What accounts will grow in
+   that same place are the 3 groups of fields for signing in, registering and setting a password -
+   not a 2nd entry point beside it.
 2. Name ownership: a verified account does not own its name, because the "rename" action does
    not exist yet, and half-building it would strand an account that grabbed a name forever.
 3. Revocation: there is only "sign out of this 1 credential", not "show me my devices".

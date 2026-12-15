@@ -17,7 +17,7 @@ export function newClientMsgId(): string {
   return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function useChatSocket(credentials: Credentials | null): ChatController {
+export function useChatSocket(credentials: Credentials | null, generation = 0): ChatController {
   const [snapshot, setSnapshot] = useState<MachineSnapshot>(emptySnapshot);
   const dispatchRef = useRef<((event: MachineEvent) => void) | null>(null);
   const tempId = credentials?.tempId;
@@ -107,7 +107,7 @@ export function useChatSocket(credentials: Credentials | null): ChatController {
       socket?.close();
       socket = null;
     };
-  }, [tempId, name]);
+  }, [tempId, name, generation]);
 
   const sendText = useCallback((text: string): void => {
     dispatchRef.current?.({ kind: 'local_send', clientMsgId: newClientMsgId(), text });
