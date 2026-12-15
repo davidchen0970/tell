@@ -525,6 +525,57 @@ describe('離場', () => {
   });
 });
 
+describe('同一個人的多條連線（匿名）', () => {
+  it('同一個 tempId 開 2 條匿名連線算 2 個成員', () => {
+    const { hub } = makeHub();
+    const first = join(hub, 't_same', '小明');
+    const second = join(hub, 't_same', '小明');
+
+    assert.equal(hub.onlineCount(), 2);
+    assert.notEqual(welcomeOf(first.socket).self.id, welcomeOf(second.socket).self.id);
+    assert.deepEqual(namesOf(welcomeOf(second.socket).members), ['小明', '小明 (2)']);
+  });
+
+  it('每條連線拿到自己的 tempId，成員 id 才是共用的那半', () => {
+    const { hub } = makeHub();
+    const first = join(hub, 't_same', '小明');
+    const second = join(hub, 't_other', '小明');
+
+    assert.equal(welcomeOf(first.socket).self.tempId, 't_same');
+    assert.equal(welcomeOf(second.socket).self.tempId, 't_other');
+    assert.deepEqual(
+      welcomeOf(second.socket).members.map((member) => member.id),
+      [welcomeOf(first.socket).self.id, welcomeOf(second.socket).self.id],
+    );
+  });
+
+  it('斷掉其中 1 條，另一條的成員身分不受影響', () => {
+    const { hub } = makeHub();
+    const first = join(hub, 't_same', '小明');
+    const second = join(hub, 't_same', '小明');
+
+    hub.drop(first.client);
+
+    assert.equal(hub.onlineCount(), 1);
+    assert.equal(welcomeOf(second.socket).self.id, membersOf(second.socket)[0]?.id);
+  });
+
+  it('匿名連線的速限各算各的，1 條被擋不會連累另一條', () => {
+    const { hub } = makeHub();
+    const first = join(hub, 't_same', '小明');
+    const second = join(hub, 't_same', '小明');
+
+    for (let index = 0; index < RATE_LIMIT_MAX_MESSAGES; index += 1) {
+      hub.ingest(first.client, chatFrame(`第${String(index)}則`, `c${String(index)}`));
+    }
+    hub.ingest(first.client, chatFrame('超額', 'c_over'));
+    hub.ingest(second.client, chatFrame('照樣過', 'c_other'));
+
+    assert.equal(lastOf(first.socket, 'error').code, 'rate_limited');
+    assert.equal(lastChat(second.socket).text, '照樣過');
+  });
+});
+
 describe('重連補發', () => {
   function withThreeMessages() {
     const { hub, clock } = makeHub();
