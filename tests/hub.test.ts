@@ -7,165 +7,32 @@ import {
   TEXT_MAX_LENGTH,
   seqOf,
 } from '../shared/protocol.ts';
-import type {
-  ChatEntry,
-  Member,
-  ServerMessage,
-  SystemEntry,
-  WelcomeMessage,
-} from '../shared/protocol.ts';
+import type { ChatEntry, Member, WelcomeMessage } from '../shared/protocol.ts';
 import { CLOSE_POLICY_VIOLATION, createHub } from '../server/hub.ts';
 import { createHistory } from '../server/history.ts';
-import type { Hub, SocketLike } from '../server/hub.ts';
-
-const EPOCH = 'ab12CD34';
-const START = 1_700_000_000_000;
-
-class FakeSocket implements SocketLike {
-  readyState = 1;
-  readonly frames: ServerMessage[] = [];
-  closedWith: { code: number; reason: string } | null = null;
-  terminated = false;
-  pingCount = 0;
-
-  send(data: string): void {
-    this.frames.push(JSON.parse(data) as ServerMessage);
-  }
-
-  close(code = 1005, reason = ''): void {
-    this.closedWith = { code, reason };
-    this.readyState = 3;
-  }
-
-  terminate(): void {
-    this.terminated = true;
-    this.readyState = 3;
-  }
-
-  ping(): void {
-    this.pingCount += 1;
-  }
-}
-
-type Frame<K extends ServerMessage['type']> = Extract<ServerMessage, { type: K }>;
-
-function framesOf<K extends ServerMessage['type']>(socket: FakeSocket, type: K): Frame<K>[] {
-  return socket.frames.filter(
-    (frame): frame is Frame<K> => frame.type === type,
-  );
-}
-
-function lastOf<K extends ServerMessage['type']>(socket: FakeSocket, type: K): Frame<K> {
-  const frame = framesOf(socket, type).at(-1);
-  if (frame === undefined) {
-    assert.fail(`expected a ${type} frame, got none`);
-  }
-  return frame;
-}
-
-function countOf(socket: FakeSocket, type: ServerMessage['type']): number {
-  return framesOf(socket, type).length;
-}
-
-function welcomeOf(socket: FakeSocket): WelcomeMessage {
-  return lastOf(socket, 'welcome');
-}
-
-function codeOf(socket: FakeSocket): string {
-  return lastOf(socket, 'error').code;
-}
-
-function chatEntries(socket: FakeSocket): ChatEntry[] {
-  return framesOf(socket, 'chat').map((frame) => frame.entry);
-}
-
-function lastChat(socket: FakeSocket): ChatEntry {
-  const entry = chatEntries(socket).at(-1);
-  if (entry === undefined) {
-    assert.fail('expected a chat frame, got none');
-  }
-  return entry;
-}
-
-function systemEntries(socket: FakeSocket): SystemEntry[] {
-  return framesOf(socket, 'system').map((frame) => frame.entry);
-}
-
-function membersOf(socket: FakeSocket): Member[] {
-  return lastOf(socket, 'members').members;
-}
-
-function namesOf(members: Member[]): string[] {
-  return members.map((member) => member.name);
-}
-
-function createClock() {
-  let current = START;
-  const pending: Array<{ at: number; callback: () => void; cancelled: boolean }> = [];
-
-  return {
-    now: (): number => current,
-    schedule(callback: () => void, ms: number): () => void {
-      const task = { at: current + ms, callback, cancelled: false };
-      pending.push(task);
-      return () => {
-        task.cancelled = true;
-      };
-    },
-    advance(ms: number): void {
-      const target = current + ms;
-      for (;;) {
-        const due = pending
-          .filter((task) => !task.cancelled && task.at <= target)
-          .sort((a, b) => a.at - b.at)
-          .at(0);
-        if (due === undefined) {
-          break;
-        }
-        due.cancelled = true;
-        current = due.at;
-        due.callback();
-      }
-      current = target;
-    },
-  };
-}
-
-function makeHub() {
-  const clock = createClock();
-  return { hub: createHub({ epoch: EPOCH, now: clock.now, schedule: clock.schedule }), clock };
-}
-
-function helloFrame(tempId = 't_1', name = '小明', extra: Record<string, unknown> = {}): string {
-  return JSON.stringify({ type: 'hello', tempId, name, ...extra });
-}
-
-function chatFrame(text: string, clientMsgId = 'c1'): string {
-  return JSON.stringify({ type: 'chat', clientMsgId, text });
-}
-
-function join(hub: Hub, tempId = 't_1', name = '小明', extra: Record<string, unknown> = {}) {
-  const socket = new FakeSocket();
-  const client = hub.add(socket);
-  hub.ingest(client, helloFrame(tempId, name, extra));
-  return { socket, client };
-}
-
-function joinAs(hub: Hub, address: string, tempId = 't_1', name = '小明') {
-  const socket = new FakeSocket();
-  const client = hub.add(socket, { address });
-  hub.ingest(client, helloFrame(tempId, name));
-  return { socket, client };
-}
-
-function lastHistorySeq(hub: Hub): number {
-  return seqOf(hub.history.recent().at(-1)?.id ?? 'none.0');
-}
-
-function firstHistorySeq(hub: Hub): number {
-  const first = hub.history.recent().at(0);
-  return first === undefined ? 0 : seqOf(first.id);
-}
+import type { Hub } from '../server/hub.ts';
+import {
+  EPOCH,
+  START,
+  FakeSocket,
+  chatEntries,
+  chatFrame,
+  codeOf,
+  countOf,
+  createClock,
+  helloFrame,
+  join,
+  joinAs,
+  lastChat,
+  lastHistorySeq,
+  firstHistorySeq,
+  lastOf,
+  makeHub,
+  membersOf,
+  namesOf,
+  systemEntries,
+  welcomeOf,
+} from './support/socket.ts';
 
 describe('history window', () => {
   function filled(limit: number, count: number) {

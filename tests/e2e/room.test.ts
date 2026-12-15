@@ -3,153 +3,15 @@ import { after, before, describe, it } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ClientRequest, IncomingMessage } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
 import { DEV_HOST, DEV_PORT, WS_PATH, seqOf } from '../../shared/protocol.ts';
-import { codeFromLog, freePort, startServer, stopServer, waitHealthy } from './support.ts';
+import { codeFromLog, freePort, RoomClient, startServer, stopServer, waitHealthy } from './support.ts';
 import type { ManagedServer } from './support.ts';
 import { devProxy, httpTargetOf } from '../../vite.config.ts';
-import { parseServerMessage } from '../../shared/validate.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
 const PROXY_URL = `ws://${DEV_HOST}:${String(DEV_PORT)}${WS_PATH}`;
 const REQUIRE_PROXY = process.env.TELL_E2E_REQUIRE_PROXY === '1';
-
-class RoomClient {
-  readonly frames: ServerMessage[] = [];
-  private readonly socket: WebSocket;
-  private readonly opened: Promise<void>;
-  private settleOpen: (() => void) | null = null;
-  private failOpen: ((reason: Error) => void) | null = null;
-  private closeCode: number | null = null;
-  private rejectedStatus: number | null = null;
-
-  constructor(url: string, origin?: string, headers: Record<string, string> = {}) {
-    this.socket = new WebSocket(url, origin === undefined ? { headers } : { origin, headers });
-
-    this.opened = new Promise<void>((resolve, reject) => {
-      this.settleOpen = () => {
-        this.settleOpen = null;
-        this.failOpen = null;
-        resolve();
-      };
-      this.failOpen = (reason: Error) => {
-        this.settleOpen = null;
-        this.failOpen = null;
-        reject(reason);
-      };
-    });
-    this.opened.catch(() => undefined);
-
-    this.socket.once('open', () => {
-      this.settleOpen?.();
-    });
-    this.socket.on('error', (error: Error) => {
-      this.failOpen?.(error);
-    });
-    this.socket.on('unexpected-response', (_req: ClientRequest, response: IncomingMessage) => {
-      this.rejectedStatus = response.statusCode ?? 0;
-      this.failOpen?.(new Error(`handshake refused: HTTP ${String(this.rejectedStatus)}`));
-    });
-    this.socket.on('close', (code: number) => {
-      this.closeCode = code;
-      this.failOpen?.(new Error(`connection ended before it was ready (code ${String(code)})`));
-    });
-    this.socket.on('message', (data: Buffer) => {
-      const frame = parseServerMessage(data.toString());
-      if (frame !== null) {
-        this.frames.push(frame);
-      }
-    });
-  }
-
-  open(): Promise<void> {
-    return this.opened;
-  }
-
-  async hello(
-    tempId: string,
-    name: string,
-    extra: Record<string, unknown> = {},
-  ): Promise<WelcomeMessage> {
-    await this.open();
-    this.socket.send(JSON.stringify({ type: 'hello', tempId, name, ...extra }));
-    const frame = await this.waitFor((candidate) => candidate.type === 'welcome');
-    if (frame === null || frame.type !== 'welcome') {
-      assert.fail(`no welcome arrived (tempId=${tempId})`);
-    }
-    return frame;
-  }
-
-  sendText(clientMsgId: string, text: string): void {
-    this.socket.send(JSON.stringify({ type: 'chat', clientMsgId, text }));
-  }
-
-  sendRaw(payload: string): void {
-    this.socket.send(payload);
-  }
-
-  sendBinary(payload: string): void {
-    this.socket.send(Buffer.from(payload));
-  }
-
-  waitFor(pred: (frame: ServerMessage) => boolean, ms = 5000): Promise<ServerMessage | null> {
-    const existing = this.frames.find(pred);
-    if (existing !== undefined) {
-      return Promise.resolve(existing);
-    }
-    return new Promise((resolve) => {
-      const onFrame = () => {
-        const found = this.frames.find(pred);
-        if (found !== undefined) {
-          clearTimeout(timer);
-          this.socket.off('message', onFrame);
-          resolve(found);
-        }
-      };
-      const timer = setTimeout(() => {
-        this.socket.off('message', onFrame);
-        resolve(null);
-      }, ms);
-      this.socket.on('message', onFrame);
-    });
-  }
-
-  waitForClose(ms = 5000): Promise<number | null> {
-    if (this.closeCode !== null) {
-      return Promise.resolve(this.closeCode);
-    }
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(null), ms);
-      this.socket.once('close', (code: number) => {
-        clearTimeout(timer);
-        resolve(code);
-      });
-    });
-  }
-
-  waitForRejection(ms = 5000): Promise<number | null> {
-    if (this.rejectedStatus !== null) {
-      return Promise.resolve(this.rejectedStatus);
-    }
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(null), ms);
-      this.socket.once('unexpected-response', () => {
-        clearTimeout(timer);
-        resolve(this.rejectedStatus);
-      });
-    });
-  }
-
-  close(): void {
-    this.socket.close();
-  }
-
-  terminate(): void {
-    this.socket.terminate();
-  }
-}
 
 async function answersAt(url: string): Promise<boolean> {
   try {
@@ -349,6 +211,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
     );
     assert.notStrictEqual(echoed, null);
     proxied.close();
+
   });
 });
 
