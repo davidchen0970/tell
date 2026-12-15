@@ -234,6 +234,10 @@ credential cookie and which room is wanted) and both are already present at upgr
 the room in `hello` instead would place a connection inside that room's broadcast set before it has
 been admitted, and then take it back out once `hello` arrives.
 
+When the admission decision itself cannot be made (the store behind the room data cannot be read, for
+example), the server guesses nothing and closes **that 1 connection** with code 1011; people already
+connected are unaffected.
+
 When admission fails the answer is "reason first, then close":
 
 ```

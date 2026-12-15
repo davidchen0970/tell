@@ -323,6 +323,32 @@ Forgetting is deliberate, and worth separating from an emptying: the registry do
 when its last person leaves, because each room's history and restart token are long-lived state and
 closing then reopening would buy 1 extra full redraw for nothing. Only deactivation removes a hub.
 
+### A write that fails costs 1 record, not everybody's connection
+
+An end-to-end suite had the server and the test process open the same SQLite file, and what that
+exposed was not a slow feature but **the whole process dying**: announcing that somebody left needs 1
+sequence number written, the write threw `database is locked`, the throw came out of a socket close
+handler where nothing caught it, and every room on that server dropped every person in it. 1 lost record
+in 1 room was amplified into a site-wide outage.
+
+The decision has 3 layers, all following 1 principle - the cost should land on the thing that actually
+failed. Bookkeeping writes (a visit, an announcement, the heartbeat sweep) log 1 line and skip that
+step. When the decision itself cannot be made (admission cannot read what it needs), only that 1
+connection is closed, with 1011, and every other connection is untouched. Only a startup failure is
+allowed to end the process, because at that point there is nobody to harm.
+
+The same reasoning sets the lock wait at 500 milliseconds rather than longer: writes through
+`node:sqlite` are **synchronous**, so waiting on a lock stalls the whole process event loop - "how long
+do we wait for the lock" is really "how long do we freeze everybody". 500 ms absorbs the normal brief
+contention (another process holding the file open to look at it, or a millisecond-scale write) while
+keeping the worst case under half a second.
+
+The cost is written here because it is not free: when the database really is broken, a user sees 1
+announcement missing, or their own visit never listed, rather than a clear error screen. This choice
+keeps other people connected and leaves the anomaly to the log and the health endpoint. That is
+availability ahead of integrity, and there are situations where the opposite is right - which is exactly
+why it is recorded instead of being treated as obvious.
+
 ### Signing in is the door to every room; anonymous connections have no exception left
 
 The protocol carried 1 transitional rule: an unsigned-in connection could still enter the system room,

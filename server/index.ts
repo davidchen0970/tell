@@ -60,6 +60,7 @@ import { migrateHistoryToRooms, openHistoryRegistry } from './sqlite-history';
 import { openRooms } from './rooms';
 
 const CLOSE_UNSUPPORTED_DATA = 1003;
+const CLOSE_INTERNAL_ERROR = 1011;
 const FORCE_EXIT_DELAY_MS = 5_000;
 
 const DEFAULT_PORT = 4000;
@@ -153,7 +154,7 @@ function admit(handle: string, address: string | null): { ok: true } | { ok: fal
   }
   const outcome = rooms.canJoin(handle, address);
   if (outcome.ok) {
-    rooms.join(handle, address);
+    guarded(`記錄到訪（房間 ${handle}）`, () => rooms.join(handle, address));
     return { ok: true };
   }
   const reason: RejectCode = outcome.reason === 'not_invited'
@@ -171,6 +172,28 @@ const accounts = openAccounts(db, {
 });
 const sessions = openSessions(db);
 const COOKIE_OPTIONS = { secure: readCookieSecure() };
+
+function guarded(where: string, action: () => void): void {
+  try {
+    action();
+  } catch (error) {
+    logFailure(where, error);
+  }
+}
+
+function guardedValue<T>(where: string, action: () => T): T | null {
+  try {
+    return action();
+  } catch (error) {
+    logFailure(where, error);
+    return null;
+  }
+}
+
+function logFailure(where: string, error: unknown): void {
+  const detail = error instanceof Error ? error.message : String(error);
+  console.log(`[ws] ${where} 失敗，已略過這 1 步：${detail}`);
+}
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -692,7 +715,12 @@ httpServer.on('upgrade', (req, socket, head) => {
     const token = readSessionCookie(req.headers.cookie);
     const record = token === null ? null : sessions.resolve(token);
     const address = record?.address ?? null;
-    const admission = admit(requestedRoom, address);
+    const admission = guardedValue(`准入判斷（房間 ${requestedRoom}）`, () => admit(requestedRoom, address));
+    if (admission === null) {
+      console.log(`[ws] 無法完成准入判斷（房間 ${requestedRoom}），關閉這條連線`);
+      client.close(CLOSE_INTERNAL_ERROR, 'server_error');
+      return;
+    }
     if (!admission.ok) {
       console.log(`[ws] 拒絕進入 ${requestedRoom}：${admission.reason}（來源 ${originLabel}）`);
       client.send(JSON.stringify({
@@ -713,26 +741,26 @@ httpServer.on('upgrade', (req, socket, head) => {
     }
     console.log(`[ws] 升級成功（來源 ${originLabel}），目前 ${wss.clients.size} 條連線`);
 
-    client.on('pong', () => hub.markAlive(clientState));
+    client.on('pong', () => guarded(`標記存活（房間 ${requestedRoom}）`, () => hub.markAlive(clientState)));
     client.on('message', (data: RawData, isBinary: boolean) => {
       if (isBinary) {
         client.close(CLOSE_UNSUPPORTED_DATA, '只接受文字框架');
         return;
       }
-      hub.ingest(clientState, toText(data));
+      guarded(`處理訊息（房間 ${requestedRoom}）`, () => hub.ingest(clientState, toText(data)));
     });
     client.on('error', (error: Error) => {
       console.log(`[ws] 連線錯誤：${error.message}`);
       client.terminate();
     });
     client.on('close', () => {
-      hub.drop(clientState);
+      guarded(`收掉連線（房間 ${requestedRoom}）`, () => hub.drop(clientState));
       console.log(`[ws] 連線結束，剩餘 ${wss.clients.size} 條`);
     });
   });
 });
 
-const heartbeat = setInterval(() => roomHubs.sweepAll(), SERVER_PING_INTERVAL_MS);
+const heartbeat = setInterval(() => guarded('心跳掃描所有房間', () => roomHubs.sweepAll()), SERVER_PING_INTERVAL_MS);
 heartbeat.unref();
 
 function shutdown(signal: string): void {

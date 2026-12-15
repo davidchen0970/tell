@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDatabase } from '../../server/database.ts';
+import { BUSY_WAIT_MS, openDatabase } from '../../server/database.ts';
 import { openSessions } from '../../server/sessions.ts';
 import {
   DEV_HOST,
@@ -32,6 +32,15 @@ const PROXY_URL = `ws://${DEV_HOST}:${String(DEV_PORT)}${WS_PATH}`;
 const PROXY_URL_WITH_ROOM = `${PROXY_URL}?${ROOM_QUERY_PARAM}=${SYSTEM_ROOM_HANDLE}`;
 const REQUIRE_PROXY = process.env.TELL_E2E_REQUIRE_PROXY === '1';
 
+async function refusedThroughProxy(url: string): Promise<string | null> {
+  const client = new RoomClient(url);
+  await client.open();
+  const frame = await client.waitFor((candidate) => candidate.type === 'error');
+  await client.waitForClose();
+  client.terminate();
+  return frame !== null && frame.type === 'error' ? frame.code : null;
+}
+
 async function answersAt(url: string): Promise<boolean> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
@@ -41,15 +50,23 @@ async function answersAt(url: string): Promise<boolean> {
   }
 }
 
-function devServerCookie(): string {
+async function devServerCookie(): Promise<string> {
   const dbPath = process.env['DB_PATH'] ?? 'server/data/tell.db';
-  const db = openDatabase(dbPath);
-  try {
-    const token = openSessions(db).issue('proxy.e2e@corp.example');
-    return `${SESSION_COOKIE}=${token}`;
-  } finally {
-    db.close();
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const db = openDatabase(dbPath);
+    try {
+      const token = openSessions(db).issue('proxy.e2e@corp.example');
+      return `${SESSION_COOKIE}=${token}`;
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    } finally {
+      db.close();
+    }
   }
+  assert.fail(`could not write a credential into the development database ${dbPath}: ${String(lastError)}`);
 }
 
 const proxyUpstreamUrl = (): string =>
@@ -240,7 +257,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
       t.skip(`${missing}, so the proxy path was not exercised this round`);
       return;
     }
-    const proxied = new RoomClient(PROXY_URL, undefined, { cookie: devServerCookie() });
+    const proxied = new RoomClient(PROXY_URL, undefined, { cookie: await devServerCookie() });
     const welcome = await proxied.hello('t_proxy', '代理者');
     assert.equal(welcome.self.name, '代理者');
 
@@ -252,7 +269,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
     assert.notStrictEqual(echoed, null);
     proxied.close();
 
-    const roomProxied = new RoomClient(PROXY_URL_WITH_ROOM, undefined, { cookie: devServerCookie() });
+    const roomProxied = new RoomClient(PROXY_URL_WITH_ROOM, undefined, { cookie: await devServerCookie() });
     const roomWelcome = await roomProxied.hello('t_proxy_room', '代理選房間');
     assert.equal(
       roomWelcome.self.name,
@@ -260,6 +277,14 @@ describe('end-to-end: 2 real connections receive one another', () => {
       'the proxy dropped the room query parameter, so room selection would break in development',
     );
     roomProxied.close();
+
+    const unknownRoomCode = await refusedThroughProxy(`${PROXY_URL}?${ROOM_QUERY_PARAM}=nobody-created-this`);
+    const noRoomCode = await refusedThroughProxy(PROXY_URL);
+
+    assert.equal(unknownRoomCode, 'room_not_found');
+    assert.equal(noRoomCode, 'sign_in_required', 'without the parameter the server falls back to the system room');
+    assert.notEqual(unknownRoomCode, noRoomCode,
+      '2 different answers are the only proof that the room parameter survived the proxy');
   });
 });
 
@@ -483,6 +508,46 @@ describe('end-to-end: the verification endpoints', () => {
 
     verifier.close();
     watcher.close();
+  });
+});
+
+describe('end-to-end: the server survives a database that will not accept a write', () => {
+  it('a lock held past the busy timeout costs 1 announcement, not every connection', async () => {
+    const store = seededStore(2);
+    const port = await freePort();
+    const server = startServer(port, { DB_PATH: store.dbPath });
+    const url = `ws://127.0.0.1:${String(port)}${WS_PATH}`;
+
+    try {
+      await waitHealthy(server, port);
+
+      const holder = openDatabase(store.dbPath);
+      holder.exec('begin immediate');
+      try {
+        const visitor = new RoomClient(url, undefined, { cookie: store.cookie(0) });
+        const welcome = await visitor.hello('t_locked', '鎖定期進來');
+        assert.ok(welcome.self.id.length > 0, 'reading the room still works while somebody else holds the write lock');
+
+        const late = new RoomClient(url, undefined, { cookie: store.cookie(1) });
+        await late.hello('t_locked_2', '第二個嘗試');
+        await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS + 700));
+
+        assert.equal(server.child.exitCode, null, 'the process died instead of losing 1 announcement');
+        const health = await fetch(`http://127.0.0.1:${String(port)}/health`, { signal: AbortSignal.timeout(5000) });
+        assert.equal(health.ok, true, 'the server stopped answering');
+        assert.match(server.logs.join(''), /失敗，已略過這 1 步|其餘房間繼續/,
+          'the failure was swallowed silently instead of being logged');
+
+        visitor.terminate();
+        late.terminate();
+      } finally {
+        holder.exec('rollback');
+        holder.close();
+      }
+    } finally {
+      server.child.kill('SIGKILL');
+      store.dispose();
+    }
   });
 });
 

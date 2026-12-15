@@ -68,8 +68,13 @@ export function openRoomHubs(options: RoomHubOptions): RoomHubs {
     },
 
     sweepAll() {
-      for (const hub of known.values()) {
-        hub.sweep();
+      for (const [handle, hub] of known) {
+        try {
+          hub.sweep();
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.log(`[ws] 掃描房間 ${handle} 失敗，其餘房間繼續：${detail}`);
+        }
       }
     },
 
