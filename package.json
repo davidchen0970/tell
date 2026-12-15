@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "concurrently -k -n web,ws -c cyan,green \"npm:dev:web\" \"npm:dev:server\"",
     "dev:web": "vite",
-    "dev:server": "tsx watch server/index.ts",
+    "dev:server": "tsx watch --env-file-if-exists=.env server/index.ts",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "node --import tsx --test \"tests/*.test.ts\"",

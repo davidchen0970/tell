@@ -4,6 +4,7 @@ export const TEXT_MAX_LENGTH = 1000;
 export const HISTORY_LIMIT = 200;
 export const MAX_RAW_MESSAGE_LENGTH = 8192;
 export const MAX_FRAME_BYTES = 16 * 1024;
+export const WS_PATH = '/ws';
 export const HELLO_TIMEOUT_MS = 16_000;
 export const SERVER_PING_INTERVAL_MS = 30_000;
 export const CLIENT_PING_INTERVAL_MS = 25_000;

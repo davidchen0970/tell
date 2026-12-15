@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CLIENT_PING_INTERVAL_MS } from '../../shared/protocol';
+import { CLIENT_PING_INTERVAL_MS, WS_PATH } from '../../shared/protocol';
 import { createMachine, emptySnapshot } from '../lib/socket-machine';
 import type { Credentials, MachineCommand, MachineEvent, MachineSnapshot } from '../lib/socket-machine';
 
@@ -9,9 +9,8 @@ export interface ChatController {
 }
 
 function socketUrl(): string {
-  const path = import.meta.env.VITE_WS_PATH ?? '/ws';
   const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${window.location.host}${path}`;
+  return `${scheme}//${window.location.host}${WS_PATH}`;
 }
 
 export function newClientMsgId(): string {

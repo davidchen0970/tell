@@ -6,12 +6,14 @@ import type { ClientRequest, IncomingMessage } from 'node:http';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { WS_PATH } from '../../shared/protocol.ts';
 import { parseServerMessage } from '../../shared/validate.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const PROXY_URL = 'ws://localhost:5173/ws';
+const PROXY_URL = `ws://localhost:5173${WS_PATH}`;
 const READY_TIMEOUT_MS = 25_000;
+const REQUIRE_PROXY = process.env.TELL_E2E_REQUIRE_PROXY === '1';
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -226,7 +228,7 @@ describe('端到端：兩個真實連線收得到彼此', () => {
 
   before(async () => {
     const port = await freePort();
-    wsUrl = `ws://127.0.0.1:${String(port)}/ws`;
+    wsUrl = `ws://127.0.0.1:${String(port)}${WS_PATH}`;
     server = startServer(port);
     await waitHealthy(server, port);
   });
@@ -372,9 +374,13 @@ describe('端到端：兩個真實連線收得到彼此', () => {
     quiet.close();
   });
 
-  it('經 Vite 代理的路徑與直連行為一致', async () => {
+  it('經 Vite 代理的路徑與直連行為一致', async (t) => {
     const alive = await isProxyAlive();
+    if (!alive && REQUIRE_PROXY) {
+      throw new Error('要求驗證代理路徑，但 5173 沒有回應：開發伺服器沒起來');
+    }
     if (!alive) {
+      t.skip('開發伺服器未在場，代理路徑這輪沒有被驗證');
       return;
     }
     const proxied = new RoomClient(PROXY_URL);
@@ -398,7 +404,7 @@ describe('端到端：優雅關閉', () => {
     try {
       await waitHealthy(server, port);
 
-      const client = new RoomClient(`ws://127.0.0.1:${String(port)}/ws`);
+      const client = new RoomClient(`ws://127.0.0.1:${String(port)}${WS_PATH}`);
       await client.hello('t_bye', '留守者');
 
       server.child.kill('SIGTERM');

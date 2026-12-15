@@ -45,6 +45,35 @@ jobs:
       - run: npm ci
       - run: npm run test:e2e
 
+  e2e-proxy:
+    name: 端到端（經 Vite 代理）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: 起開發伺服器與伺服端
+        run: |
+          npm run dev:web > /tmp/dev-web.log 2>&1 &
+          npm run dev:server > /tmp/dev-server.log 2>&1 &
+          for _ in $(seq 1 40); do
+            if curl -fsS --max-time 2 http://127.0.0.1:5173/ > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo '開發伺服器未在 40 秒內就緒' >&2
+          cat /tmp/dev-web.log /tmp/dev-server.log >&2
+          exit 1
+      - name: 端到端，且代理那條不得跳過
+        run: TELL_E2E_REQUIRE_PROXY=1 npm run test:e2e
+      - name: 收尾
+        if: always()
+        run: pkill -f 'vite|tsx watch' || true
+
   build:
     name: 前端打包
     runs-on: ubuntu-latest

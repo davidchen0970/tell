@@ -3,14 +3,13 @@ import { randomBytes } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
-import { EPOCH_PATTERN, MAX_FRAME_BYTES, SERVER_PING_INTERVAL_MS } from '../shared/protocol';
+import { EPOCH_PATTERN, MAX_FRAME_BYTES, SERVER_PING_INTERVAL_MS, WS_PATH } from '../shared/protocol';
 import { createHub, CLOSE_POLICY_VIOLATION } from './hub';
 
 const CLOSE_UNSUPPORTED_DATA = 1003;
 const FORCE_EXIT_DELAY_MS = 5_000;
 
 const DEFAULT_PORT = 4000;
-const DEFAULT_WS_PATH = '/ws';
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 
 function readPort(): number {
@@ -55,7 +54,6 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 }
 
 const PORT = readPort();
-const WS_PATH = process.env.WS_PATH ?? DEFAULT_WS_PATH;
 const ALLOWED_ORIGINS = readAllowedOrigins();
 const hub = createHub({ epoch: createEpoch() });
 
