@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { VERIFY_SESSION_PATH } from '../../shared/protocol';
+import { ACCOUNT_NICKNAME_PATH, VERIFY_SESSION_PATH } from '../../shared/protocol';
 import type { AccountRole } from '../../shared/protocol';
 
 export interface SessionInfo {
@@ -62,7 +62,7 @@ export function useSession(watch: boolean): SessionInfo & { refresh: () => void 
 
 export async function saveNickname(name: string): Promise<{ ok: boolean; nickname: string | null; reason: string | null }> {
   try {
-    const response = await fetch('/account/nickname', {
+    const response = await fetch(ACCOUNT_NICKNAME_PATH, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name }),

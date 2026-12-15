@@ -13,7 +13,9 @@ import {
   DEV_SAME_MACHINE_ORIGINS,
   ROOM_PATHS,
   ROOM_PATH_PREFIX,
+  VERIFY_CONFIRM_PATH,
   VERIFY_PATH_PREFIX,
+  VERIFY_REQUEST_PATH,
   VERIFY_SESSION_PATH,
   WS_PATH,
 } from '../shared/protocol';
@@ -136,6 +138,8 @@ describe('every path the client calls is forwarded by the development proxy', ()
   it('covers the account endpoints, because the home page calls them before any room', () => {
     const called = [
       VERIFY_SESSION_PATH,
+      VERIFY_REQUEST_PATH,
+      VERIFY_CONFIRM_PATH,
       ACCOUNT_LOGIN_PATH,
       ACCOUNT_NICKNAME_PATH,
       ACCOUNT_PASSWORD_PATH,
