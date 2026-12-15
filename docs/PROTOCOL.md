@@ -159,6 +159,34 @@ ws 只會讓連線狀態機多處理兩種它本來不需要理的幀，而那�
 `{"revoked": false}`。撤銷自己手上這 1 份是允許的，回應會用 `current: true` 讓頁面知道自己
 剛剛被登出，而不是繼續假裝登入中。
 
+## 房間端點（HTTP）
+
+這 8 個端點全部要有有效憑證，沒登入一律 `403 {"ok": false, "reason": "forbidden"}`——未登入的人
+看不到任何房間清單，這是首頁同時是登入頁的直接結果。
+
+| 端點 | 請求 | 回應 |
+| :--- | :--- | :--- |
+| `GET /rooms` | 無 | `200 {"public": [...], "mine": [...]}`；`public` 只給識別符、名稱、人數與 `mine`，`mine` 另給 `role`，且只有房東看得到 `pendingInvites` |
+| `POST /rooms/create` | `{"name": "...", "visibility": "public" \| "link" \| "invite"}` | 成功 `200 {"room": {...}}`；`400 invalid_request`（名稱或可見性不合法）；`400 duplicate_name`；`400 room_limit` |
+| `POST /rooms/leave` | `{"handle": "..."}` | 成功 `200 {"left": true}`；房東 `400 owner_cannot_leave`；本來就不在名單上 `200 {"left": false}` |
+| `POST /rooms/invite` | `{"handle": "...", "address": "..."}` | 成功 `200 {"pending": [...]}`；非房東 `403 not_owner` |
+| `POST /rooms/uninvite` | `{"handle": "...", "address": "..."}` | 成功 `200 {"pending": [...]}`；非房東 `403 not_owner` |
+| `POST /rooms/deactivate` | `{"handle": "..."}` | 成功 `200 {"evicted": n, "room": {...}}`，`evicted` 是當下被請出的人數 |
+| `POST /rooms/reactivate` | `{"handle": "..."}` | 成功 `200 {"room": {...}}`；名稱已被別人取走 `400 duplicate_name` |
+| `POST /rooms/rename` | `{"handle": "...", "name": "..."}` | 成功 `200 {"room": {...}}`；`400 duplicate_name`；識別符不存在 `404 room_not_found` |
+
+3 條規則要一起講，因為它們各自都會被誤會：
+
+* **進入房間不是端點**。要進房間就是開 1 條帶 `?room=` 的連線（見上方「房間與准入」），HTTP 這邊
+  沒有 `join`；「我進過這個房間」這件事由那條連線記下，之後就會出現在 `GET /rooms` 的 `mine` 裡。
+* **邀請與到訪是 2 件事**。自己走進來的記錄不會進 `pendingInvites`，只有房東指名邀請過的才會——
+  否則房東會看到自己沒邀過的人出現在邀請名單上。
+* **清單不含地址**。房間回應裡沒有房東的信箱，只有 `role` 這個值（`owner` 或 `member`）；理由與
+  在場名單不放帳號 id 是同 1 個。
+
+`GET /rooms` 的 `public` 按**人數由多到少**排，同人數時按建立時間；所以剛建立、還沒人進過的房間
+會排在有人氣的後面，這不是壞了。
+
 ## 房間與准入
 
 `/ws` 用查詢參數 `room` 決定進哪個房間：`ws://127.0.0.1:4000/ws?room=<識別符>`。**沒帶這個參數
@@ -312,6 +340,9 @@ ws 只會讓連線狀態機多處理兩種它本來不需要理的幀，而那�
 | 項目 | 值 |
 | :--- | :--- |
 | 名稱長度 | 24 個碼點 |
+| 房間名稱長度 | 1 ~ 32 個碼點（超長是拒絕，不是截短） |
+| 每帳號房間數 | 20 個啟用中的房間 |
+| 每房間人數 | 50 人（房東不受自己房間的人數上限影響） |
 | 訊息長度 | 1000 個碼點 |
 | 歷史保留 | 每房間最近 200 則 |
 | 協議框架長度上限 | 8192 |

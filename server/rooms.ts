@@ -51,6 +51,13 @@ export interface RoomOptions {
   newHandle?: () => string;
 }
 
+const INVITED_BY_COLUMN = 'invited_by';
+
+function columnNames(handle: DatabaseSync, table: string): string[] {
+  return (handle.prepare(`select name from pragma_table_info(?)`).all(table) as Array<{ name: string }>)
+    .map((row) => row.name);
+}
+
 const OWNER: 'owner' = 'owner';
 const MEMBER: 'member' = 'member';
 
@@ -80,10 +87,15 @@ export function openRooms(db: DatabaseSync, options: RoomOptions = {}): Rooms {
              address text not null,
              role text not null,
              invited_at integer not null,
+             invited_by text,
              joined_at integer,
              primary key (room_handle, address)
            );
            create index if not exists room_member_address on room_member (address, joined_at);`);
+
+  if (!columnNames(db, 'room_member').includes(INVITED_BY_COLUMN)) {
+    db.exec(`alter table room_member add column ${INVITED_BY_COLUMN} text`);
+  }
 
   const insertRoom = db.prepare(`insert into room (handle, name, owner_address, visibility, active, created_at)
                                  values (?, ?, ?, ?, 1, ?)`);
@@ -112,11 +124,13 @@ export function openRooms(db: DatabaseSync, options: RoomOptions = {}): Rooms {
   const inviteRow = db.prepare(`insert into room_member (room_handle, address, role, invited_at)
                                 values (?, ?, ?, ?)
                                 on conflict(room_handle, address) do nothing`);
-  const dropInvite = db.prepare('delete from room_member where room_handle = ? and address = ? and joined_at is null');
+  const dropInvite = db.prepare(`delete from room_member
+                                 where room_handle = ? and address = ? and joined_at is null and invited_by is not null`);
+  const nameInviter = db.prepare('update room_member set invited_by = ? where room_handle = ? and address = ?');
   const markLeft = db.prepare('update room_member set joined_at = null where room_handle = ? and address = ?');
   const markJoined = db.prepare('update room_member set joined_at = ? where room_handle = ? and address = ?');
   const invitedList = db.prepare(`select address from room_member
-                                  where room_handle = ? and role = 'member' and joined_at is null
+                                  where room_handle = ? and invited_by is not null and joined_at is null
                                   order by invited_at asc`);
   const memberList = db.prepare(`select address from room_member
                                  where room_handle = ? and joined_at is not null
@@ -276,6 +290,7 @@ export function openRooms(db: DatabaseSync, options: RoomOptions = {}): Rooms {
         return { ok: false, reason };
       }
       inviteRow.run(handle, address, MEMBER, now());
+      nameInviter.run(ownerAddress, handle, address);
       return { ok: true };
     },
 

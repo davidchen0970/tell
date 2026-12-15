@@ -335,6 +335,35 @@ that ships the home page and sign-in must delete this exception**. At that point
 unsigned-in person sees is signing in, not a room, and the system room becomes 1 public room in the
 list rather than a room with special passage rights.
 
+### A too-long room name is refused, not shortened
+
+Member names use "cut it down if it is too long", because a nickname is a display label and a shorter
+one is merely uglier. The 1st version of room names reused that same rule and produced 2 bugs: the cut
+happens **before** the length check, so the 32 code point limit was dead code, and the name a user
+typed was silently rewritten, leaving 1 room in the list under a name nobody entered.
+
+Room names are therefore **refused when too long**. The difference from a nickname is that a room name
+is chosen by the owner and appears in a list other people pick from; after a silent cut, "where did the
+room I just created go" becomes a half-day question, while a refusal costs 1 more keystroke. The price
+is that the interface has to check up front with the same constant, otherwise the user learns the name
+was too long only after pressing.
+
+### An invitation and a visit are 2 different records
+
+Admission decides whether entry is allowed and then writes 1 membership row, which made "walked in on
+their own" and "named by the owner" look identical in the same table. Testing showed the crack
+immediately: after a stranger entered and left once, the owner's invitation list contained somebody
+they had never invited.
+
+The membership table therefore carries an `invited_by`: only `invite()` fills it, a self-service entry
+leaves it NULL, and `pendingInvites` lists only the former. The correct behaviour that follows is that
+`uninvite` revokes an invitation and never removes somebody who is inside - cancelling an invitation
+that never existed should not also edit a membership.
+
+Both of the bugs in this phase were found by writing tests before endpoints, not by reasoning about the
+design: the room-layer tests surfaced that deactivating returns a slot, the end-to-end tests surfaced
+the invitation list being polluted by visits.
+
 ### Sequence numbers and restart tokens are per room, so ids need no room field
 
 There are 2 ways to add rooms: keep 1 global sequence and tag messages with a room, or give each room

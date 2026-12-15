@@ -8,8 +8,16 @@ import {
   TEXT_MAX_LENGTH,
   VERIFY_CODE_PATTERN,
 } from './protocol';
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, ROOM_NAME_MAX_LENGTH, ROOM_NAME_MIN_LENGTH } from './protocol';
-import type { AuthFailure, VerifyFailure } from './protocol';
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  ROOM_HANDLE_PATTERN,
+  ROOM_NAME_MAX_LENGTH,
+  ROOM_NAME_MIN_LENGTH,
+  ROOM_VISIBILITIES,
+} from './protocol';
+import type { RoomVisibility } from './protocol';
+import type { AuthFailure, RoomFailure, VerifyFailure } from './protocol';
 import type {
   ChatEntry,
   ClientMessage,
@@ -315,7 +323,7 @@ const ADDRESS_PATTERN = new RegExp(
   `^[${ADDRESS_LOCAL}]+(?:\\.[${ADDRESS_LOCAL}]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$`,
 );
 
-export type HttpReject = VerifyFailure | AuthFailure | 'invalid_request';
+export type HttpReject = VerifyFailure | AuthFailure | RoomFailure | 'invalid_request';
 
 export type HttpOutcome<T> = { ok: true; value: T } | { ok: false; reason: HttpReject };
 
@@ -387,7 +395,7 @@ export function parseRoomName(value: unknown): { ok: true; value: string } | { o
   if (typeof value !== 'string') {
     return { ok: false, reason: 'invalid_request' };
   }
-  const name = normalizeName(value);
+  const name = stripInvisible(value, false).replace(/\s+/g, ' ').trim();
   const length = countChars(name);
   if (length < ROOM_NAME_MIN_LENGTH || length > ROOM_NAME_MAX_LENGTH) {
     return { ok: false, reason: 'invalid_request' };
@@ -447,6 +455,52 @@ export function parseSessionRevoke(raw: string): HttpOutcome<{ handle: string }>
     return { ok: false, reason: 'invalid_request' };
   }
   return { ok: true, value: { handle } };
+}
+
+export function parseRoomHandle(raw: string): HttpOutcome<{ handle: string }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const handle = body['handle'];
+  if (typeof handle !== 'string' || !ROOM_HANDLE_PATTERN.test(handle)) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: { handle } };
+}
+
+export function parseRoomCreate(raw: string): HttpOutcome<{ name: string; visibility: RoomVisibility }> {
+  const body = recordOf(raw);
+  if (body === null) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  const name = parseRoomName(body['name']);
+  if (!name.ok) {
+    return name;
+  }
+  const visibility = body['visibility'];
+  if (typeof visibility !== 'string' || !ROOM_VISIBILITIES.includes(visibility as RoomVisibility)) {
+    return { ok: false, reason: 'invalid_request' };
+  }
+  return { ok: true, value: { name: name.value, visibility: visibility as RoomVisibility } };
+}
+
+export function parseRoomRename(raw: string): HttpOutcome<{ handle: string; name: string }> {
+  const parsed = parseRoomHandle(raw);
+  if (!parsed.ok) {
+    return parsed;
+  }
+  const name = parseRoomName(recordOf(raw)?.['name']);
+  return name.ok ? { ok: true, value: { handle: parsed.value.handle, name: name.value } } : name;
+}
+
+export function parseRoomInvite(raw: string): HttpOutcome<{ handle: string; address: string }> {
+  const parsed = parseRoomHandle(raw);
+  if (!parsed.ok) {
+    return parsed;
+  }
+  const address = parseAddress(recordOf(raw)?.['address']);
+  return address === null ? { ok: false, reason: 'invalid_request' } : { ok: true, value: { handle: parsed.value.handle, address } };
 }
 
 export function parseAdminReset(raw: string): HttpOutcome<{ address: string }> {

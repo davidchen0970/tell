@@ -23,6 +23,28 @@ export const SYSTEM_ROOM_HANDLE = 'system';
 
 export const ROOM_QUERY_PARAM = 'room';
 
+export const ROOMS_PATH = '/rooms';
+export const ROOM_CREATE_PATH = '/rooms/create';
+export const ROOM_LEAVE_PATH = '/rooms/leave';
+export const ROOM_INVITE_PATH = '/rooms/invite';
+export const ROOM_UNINVITE_PATH = '/rooms/uninvite';
+export const ROOM_DEACTIVATE_PATH = '/rooms/deactivate';
+export const ROOM_REACTIVATE_PATH = '/rooms/reactivate';
+export const ROOM_RENAME_PATH = '/rooms/rename';
+
+export const ROOM_PATHS = [
+  ROOMS_PATH,
+  ROOM_CREATE_PATH,
+  ROOM_LEAVE_PATH,
+  ROOM_INVITE_PATH,
+  ROOM_UNINVITE_PATH,
+  ROOM_DEACTIVATE_PATH,
+  ROOM_REACTIVATE_PATH,
+  ROOM_RENAME_PATH,
+];
+
+export const ROOM_HANDLE_PATTERN = /^[A-Za-z0-9_-]{1,44}$/;
+
 export type RoomVisibility = 'public' | 'link' | 'invite';
 
 export const ROOM_VISIBILITIES: RoomVisibility[] = ['public', 'link', 'invite'];
@@ -230,6 +252,23 @@ export const LOGIN_MAX_FAILURES = 10;
 export const LOGIN_WINDOW_MS = 900_000;
 
 export type VerifyFailure = 'invalid_code' | 'rate_limited';
+
+export type RoomFailure =
+  | 'duplicate_name'
+  | 'room_limit'
+  | 'not_owner'
+  | 'owner_cannot_leave'
+  | 'room_not_found'
+  | 'room_deactivated';
+
+export const ROOM_FAILURE_LABEL: Record<RoomFailure, string> = {
+  duplicate_name: '已經有 1 個房間用這個名字了',
+  room_limit: `每個帳號最多 ${String(ROOMS_PER_ACCOUNT)} 個啟用中的房間`,
+  not_owner: '只有房東能改這個房間',
+  owner_cannot_leave: '房東離開會留下沒人開得了的房間，要關請用停用',
+  room_not_found: '這個房間不存在',
+  room_deactivated: '這個房間已經停用',
+};
 
 export const VERIFY_FAILURE_LABEL: Record<VerifyFailure, string> = {
   invalid_code: '驗證碼不正確或已失效',

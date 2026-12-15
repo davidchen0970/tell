@@ -130,6 +130,41 @@ describe('admission, the 3 ways in', () => {
   });
 });
 
+describe('an invitation and a visit are 2 different facts', () => {
+  it('does not list a visitor as invited, because the owner never invited them', () => {
+    const h = harness();
+    const room = h.create('公開間', 'public');
+    assert.equal(h.rooms.join(room.handle, GUEST).ok, true);
+
+    assert.deepEqual(h.rooms.pendingInvites(room.handle), [], 'the home page would otherwise tell the owner they invited a stranger');
+    assert.deepEqual(h.rooms.membersOf(room.handle), [OWNER, GUEST]);
+  });
+
+  it('lists a real invitation, and an accepted one stops being pending', () => {
+    const h = harness();
+    const room = h.create('邀請間', 'invite');
+    h.rooms.invite(OWNER, room.handle, GUEST);
+    assert.deepEqual(h.rooms.pendingInvites(room.handle), [GUEST]);
+
+    h.rooms.join(room.handle, GUEST);
+    assert.deepEqual(h.rooms.pendingInvites(room.handle), []);
+    assert.equal(h.rooms.canJoin(room.handle, GUEST).ok, true, 'the invitation outlives the visit');
+  });
+
+  it('revokes an invitation without touching a membership, so uninviting a visitor cannot log them out', () => {
+    const h = harness();
+    const room = h.create('混合間', 'public');
+    h.rooms.invite(OWNER, room.handle, STRANGER);
+    assert.equal(h.rooms.join(room.handle, GUEST).ok, true);
+
+    assert.equal(h.rooms.uninvite(OWNER, room.handle, GUEST).ok, true);
+    assert.deepEqual(h.rooms.membersOf(room.handle), [OWNER, GUEST], 'a visitor who was never invited keeps their seat');
+
+    assert.equal(h.rooms.uninvite(OWNER, room.handle, STRANGER).ok, true);
+    assert.deepEqual(h.rooms.pendingInvites(room.handle), []);
+  });
+});
+
 describe('what an owner can do to a room', () => {
   it('refuses every owner action to a person who does not own the room', () => {
     const h = harness();
@@ -161,7 +196,7 @@ describe('what an owner can do to a room', () => {
     assert.deepEqual(h.rooms.reactivate(OWNER, room.handle), { ok: false, reason: 'deactivated' });
   });
 
-  it('renames within the owner s rights and refuses a clash', () => {
+  it("renames within the owner's rights and refuses a clash", () => {
     const h = harness();
     const first = h.create('第一間', 'public');
     h.create('第二間', 'public', GUEST);

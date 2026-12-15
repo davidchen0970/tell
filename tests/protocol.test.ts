@@ -4,6 +4,7 @@ import {
   MAX_RAW_MESSAGE_LENGTH,
   NAME_MAX_LENGTH,
   REJECT_LABEL,
+  ROOM_NAME_MAX_LENGTH,
   TEXT_MAX_LENGTH,
   composeEntryId,
   epochOf,
@@ -16,6 +17,7 @@ import {
   normalizeName,
   normalizeText,
   parseClientMessage,
+  parseRoomName,
 } from '../shared/validate.ts';
 import type { ClientMessage, HelloMessage } from '../shared/protocol.ts';
 import type { ParseOutcome } from '../shared/validate.ts';
@@ -228,6 +230,41 @@ describe('name normalisation', () => {
   it('truncates by code point, so an emoji is never cut in half', () => {
     assert.equal(countChars(normalizeName('名'.repeat(60))), NAME_MAX_LENGTH);
     assert.ok(normalizeName(`ab${'👋'.repeat(20)}`).endsWith('👋'));
+  });
+});
+
+describe('room names are refused, never shortened', () => {
+  it('accepts a name inside the limit and trims the edges', () => {
+    assert.deepEqual(parseRoomName('  產品討論  '), { ok: true, value: '產品討論' });
+  });
+
+  it('accepts exactly the limit and refuses 1 code point past it', () => {
+    assert.equal(parseRoomName('名'.repeat(ROOM_NAME_MAX_LENGTH)).ok, true);
+    assert.deepEqual(parseRoomName('名'.repeat(ROOM_NAME_MAX_LENGTH + 1)), { ok: false, reason: 'invalid_request' });
+  });
+
+  it('refuses the too-long name instead of handing back a shortened one', () => {
+    const long = '名字'.repeat(30);
+    const outcome = parseRoomName(long);
+    assert.equal(outcome.ok, false, 'a silent cut would leave the owner looking for a room under a name they never typed');
+  });
+
+  it('refuses a name that is only whitespace or only invisible marks', () => {
+    assert.deepEqual(parseRoomName('   '), { ok: false, reason: 'invalid_request' });
+    assert.deepEqual(parseRoomName('\u200b\u200e'), { ok: false, reason: 'invalid_request' });
+  });
+
+  it('never lets a terminal escape reach the stored name, the same rule member names use', () => {
+    const outcome = parseRoomName(`房間\u001b]0;pwned\u0007`);
+    assert.equal(outcome.ok, true);
+    assert.equal(outcome.ok && outcome.value.includes('\u001b'), false, 'the escape byte survived into the name');
+    assert.equal(outcome.ok && outcome.value.includes('\u0007'), false, 'the bell survived into the name');
+
+    assert.deepEqual(parseRoomName('\u0001\u0002'), { ok: false, reason: 'invalid_request' }, 'nothing left to name it with');
+  });
+
+  it('collapses runs of spaces to 1, so 2 names that differ only in spacing are the same name', () => {
+    assert.deepEqual(parseRoomName('大型  會議   室'), { ok: true, value: '大型 會議 室' });
   });
 });
 

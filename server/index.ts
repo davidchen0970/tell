@@ -15,7 +15,16 @@ import {
   MAX_FRAME_BYTES,
   MAX_HTTP_BODY_BYTES,
   REJECT_LABEL,
+  ROOM_CREATE_PATH,
+  ROOM_DEACTIVATE_PATH,
+  ROOM_INVITE_PATH,
+  ROOM_LEAVE_PATH,
+  ROOM_PATHS,
   ROOM_QUERY_PARAM,
+  ROOM_REACTIVATE_PATH,
+  ROOM_RENAME_PATH,
+  ROOM_UNINVITE_PATH,
+  ROOMS_PATH,
   SESSION_TTL_MS,
   SERVER_PING_INTERVAL_MS,
   SYSTEM_ROOM_HANDLE,
@@ -24,11 +33,16 @@ import {
   VERIFY_SESSION_PATH,
   WS_PATH,
 } from '../shared/protocol';
-import type { AccountRole, RejectCode } from '../shared/protocol';
+import type { AccountRole, RejectCode, RoomFailure } from '../shared/protocol';
+import type { CreateReason, OwnerReason } from './rooms';
 import {
   parseAdminReset,
   parseLogin,
   parsePasswordSet,
+  parseRoomCreate,
+  parseRoomHandle,
+  parseRoomInvite,
+  parseRoomRename,
   parseSessionRevoke,
   parseVerifyConfirm,
   parseVerifyRequest,
@@ -134,6 +148,7 @@ function admit(handle: string, address: string | null): { ok: true } | { ok: fal
   }
   const outcome = rooms.canJoin(handle, address);
   if (outcome.ok) {
+    rooms.join(handle, address);
     return { ok: true };
   }
   const reason: RejectCode = outcome.reason === 'not_invited'
@@ -353,6 +368,183 @@ async function handleAccount(
   return false;
 }
 
+type StoreReason = CreateReason | OwnerReason;
+
+function roomFailure(reason: StoreReason): RoomFailure {
+  if (reason === 'not_found') {
+    return 'room_not_found';
+  }
+  return reason === 'deactivated' ? 'room_deactivated' : reason;
+}
+
+function refusalStatus(reason: RoomFailure): number {
+  if (reason === 'room_not_found') {
+    return 404;
+  }
+  return reason === 'not_owner' ? 403 : 400;
+}
+
+function roomView(handle: string, address: string) {
+  const room = rooms.find(handle, true);
+  if (room === null) {
+    return null;
+  }
+  const membership = rooms.membership(handle, address);
+  const isOwner = room.ownerAddress === address;
+  return {
+    handle: room.handle,
+    name: room.name,
+    visibility: room.visibility,
+    active: room.active,
+    members: room.members,
+    createdAt: room.createdAt,
+    mine: membership !== null,
+    role: membership?.role ?? null,
+    pendingInvites: isOwner ? rooms.pendingInvites(handle) : undefined,
+  };
+}
+
+async function handleRooms(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+): Promise<boolean> {
+  if (!(ROOM_PATHS as string[]).includes(pathname)) {
+    return false;
+  }
+  const wantsList = pathname === ROOMS_PATH;
+  if (req.method !== (wantsList ? 'GET' : 'POST')) {
+    sendJson(res, 403, { ok: false, reason: 'invalid_request' });
+    return true;
+  }
+  if (!originAllowed(req)) {
+    sendJson(res, 403, { ok: false, reason: 'invalid_request' });
+    return true;
+  }
+  const token = readSessionCookie(req.headers.cookie);
+  const record = token === null ? null : sessions.resolve(token);
+  if (record === null) {
+    sendJson(res, 403, { ok: false, reason: 'forbidden' });
+    return true;
+  }
+  const address = record.address;
+
+  if (wantsList) {
+    sendJson(res, 200, {
+      public: rooms.listPublic().map((room) => ({
+        handle: room.handle,
+        name: room.name,
+        visibility: room.visibility,
+        members: room.members,
+        mine: rooms.membership(room.handle, address) !== null,
+      })),
+      mine: rooms.listMine(address).map((room) => roomView(room.handle, address)),
+    });
+    return true;
+  }
+
+  const body = await readBody(req);
+  if (body === null) {
+    sendJson(res, 400, { ok: false, reason: 'invalid_request' });
+    return true;
+  }
+
+  if (pathname === ROOM_CREATE_PATH) {
+    const parsed = parseRoomCreate(body);
+    if (!parsed.ok) {
+      sendJson(res, 400, { ok: false, reason: parsed.reason });
+      return true;
+    }
+    const made = rooms.create(address, parsed.value.name, parsed.value.visibility);
+    if (!made.ok) {
+      sendJson(res, refusalStatus(roomFailure(made.reason)), { ok: false, reason: roomFailure(made.reason) });
+      return true;
+    }
+    sendJson(res, 200, { room: roomView(made.room.handle, address) });
+    return true;
+  }
+
+  const named = pathname === ROOM_RENAME_PATH ? parseRoomRename(body) : null;
+  const parsedHandle = named ?? parseRoomHandle(body);
+  if (!parsedHandle.ok) {
+    sendJson(res, 400, { ok: false, reason: parsedHandle.reason });
+    return true;
+  }
+  const handle = parsedHandle.value.handle;
+  if (rooms.find(handle, true) === null) {
+    sendJson(res, 404, { ok: false, reason: 'room_not_found' });
+    return true;
+  }
+
+  if (pathname === ROOM_LEAVE_PATH) {
+    const membership = rooms.membership(handle, address);
+    if (membership?.role === 'owner') {
+      sendJson(res, 400, { ok: false, reason: 'owner_cannot_leave' });
+      return true;
+    }
+    sendJson(res, 200, { left: rooms.leave(handle, address) });
+    return true;
+  }
+
+  if (pathname === ROOM_DEACTIVATE_PATH) {
+    const done = rooms.deactivate(address, handle);
+    if (!done.ok) {
+      const failure = roomFailure(done.reason);
+      sendJson(res, refusalStatus(failure), { ok: false, reason: failure });
+      return true;
+    }
+    sendJson(res, 200, { evicted: roomHubs.closeRoom(handle, 'room_deactivated'), room: roomView(handle, address) });
+    return true;
+  }
+
+  if (pathname === ROOM_REACTIVATE_PATH) {
+    const done = rooms.reactivate(address, handle);
+    if (!done.ok) {
+      const failure = roomFailure(done.reason);
+      sendJson(res, refusalStatus(failure), { ok: false, reason: failure });
+      return true;
+    }
+    sendJson(res, 200, { room: roomView(handle, address) });
+    return true;
+  }
+
+  if (pathname === ROOM_RENAME_PATH) {
+    if (named === null || !named.ok) {
+      sendJson(res, 400, { ok: false, reason: 'invalid_request' });
+      return true;
+    }
+    const done = rooms.rename(address, handle, named.value.name);
+    if (!done.ok) {
+      const failure = roomFailure(done.reason);
+      sendJson(res, refusalStatus(failure), { ok: false, reason: failure });
+      return true;
+    }
+    sendJson(res, 200, { room: roomView(handle, address) });
+    return true;
+  }
+
+  const parsedInvite = parseRoomInvite(body);
+  if (!parsedInvite.ok) {
+    sendJson(res, 400, { ok: false, reason: parsedInvite.reason });
+    return true;
+  }
+  const invited = pathname === ROOM_INVITE_PATH
+    ? rooms.invite(address, handle, parsedInvite.value.address)
+    : rooms.uninvite(address, handle, parsedInvite.value.address);
+  if (!invited.ok) {
+      const failure = roomFailure(invited.reason);
+    sendJson(res, refusalStatus(failure), { ok: false, reason: failure });
+    return true;
+  }
+  sendJson(res, 200, { pending: rooms.pendingInvites(handle) });
+  return true;
+}
+
+function readRequestedRoom(target: URL): string {
+  const handle = target.searchParams.get(ROOM_QUERY_PARAM);
+  return handle === null || handle.length === 0 ? SYSTEM_ROOM_HANDLE : handle;
+}
+
 async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const target = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
 
@@ -373,6 +565,10 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
 
   if (target.pathname === VERIFY_SESSION_PATH) {
     handleSession(req, res);
+    return;
+  }
+
+  if (await handleRooms(req, res, target.pathname)) {
     return;
   }
 
@@ -467,7 +663,7 @@ httpServer.on('upgrade', (req, socket, head) => {
     return;
   }
 
-  const requestedRoom = target.searchParams.get(ROOM_QUERY_PARAM) ?? SYSTEM_ROOM_HANDLE;
+  const requestedRoom = readRequestedRoom(target);
 
   wss.handleUpgrade(req, socket as Duplex, head, (client) => {
     const token = readSessionCookie(req.headers.cookie);

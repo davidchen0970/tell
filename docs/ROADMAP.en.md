@@ -33,11 +33,26 @@ one changes assumptions already written into the protocol. The order reversed th
 accounts -> multiple rooms: once every room requires a login, a finished room feature would
 have no way to be accepted at all, and the previous ordering therefore stops holding.
 
-### The product shape that is settled (not implemented)
+### The product shape that is settled, and its implementation status
 
-The 6 lines below are decisions, not a to-do list. Do not quietly change them while coding:
+The 14 lines below are decisions, not a to-do list. Do not quietly change them while coding:
 change them here first, and move each one into DECISIONS in the phase that delivers it -
 this file is filed by shelf life, and the semantics of protocol fields do not live here.
+
+This section used to be labelled "not implemented", which stopped being true, so it now states the
+status item by item. **Implemented and tested**: items 2, 4, 6, 7, 9, 10, 11, 12 and 13 (creating and
+deactivating rooms, invitations, data kept, caps with refusal codes, showing the reason before removing
+people, 1 sequence and 1 restart token per room, exporting the old history before rebuilding).
+**Half done**: item 1 has password login and administrator reset, but the forced conversion "a verified
+account must set a password the next time it signs in with a code" is not implemented, so the 3 account
+states still coexist; item 8 has "nobody sees a room list without signing in" (`GET /rooms` answers 403)
+but not "the home page lists public rooms" - that list exists only on the endpoint so far. **Not
+started**: item 5 (sign-in as the only page for a person who is not signed in, together with the quick
+start and tutorial passages that say "open 2 tabs and you will see each other") and item 14 (a nickname
+belongs to the account, so renaming becomes account settings).
+
+Items 5, 8 and 14 are 3 faces of the same thing, so they land in the same phase, and that phase is
+called the home page.
 
 1. Accounts with passwords: the password is the everyday login, the one-time code retreats to
    activation and reset. An existing verified account has to set a password the next time it
@@ -71,8 +86,6 @@ this file is filed by shelf life, and the semantics of protocol fields do not li
     The protocol carries 1 close reason today, so this needs a new field.
 12. Reactivating a deactivated room whose name somebody else took in the meantime is refused with
     a request to rename, rather than taking the name back by force.
-
-
 13. The sequence space and the "the server restarted" token both become **1 per room**: re-entering
     the same room tells the client accurately that this room restarted, and rooms do not interfere.
     This is a protocol change and lands together with the sequence split - it cannot be done twice.

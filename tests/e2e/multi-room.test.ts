@@ -99,6 +99,14 @@ describe('end-to-end: the room is chosen when the connection is made', () => {
     client.terminate();
   });
 
+  it('treats an empty room parameter as no parameter, which is what the client already assumes', async () => {
+    const client = new RoomClient(`${wsBase}?${ROOM_QUERY_PARAM}=`);
+    const welcome = await client.hello('t_empty', '空參數');
+
+    assert.equal(welcome.self.name, '空參數', 'an empty handle used to answer room_not_found while the client meant the lobby');
+    client.terminate();
+  });
+
   it('refuses a handle nobody created, and says it is missing rather than closed', async () => {
     const client = new RoomClient(wsUrl('no-such-room'));
     await client.open();

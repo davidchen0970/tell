@@ -190,6 +190,38 @@ yours and answers `{"revoked": false}`. Revoking the credential in hand is allow
 says `current: true` so the page can stop pretending it is signed in instead of waiting for the next
 request to fail.
 
+## Room endpoints (HTTP)
+
+All 8 endpoints require a valid credential; without one every answer is
+`403 {"ok": false, "reason": "forbidden"}` - a person who is not signed in sees no room list at all,
+which follows directly from the home page being the sign-in page too.
+
+| Endpoint | Request | Response |
+| :--- | :--- | :--- |
+| `GET /rooms` | none | `200 {"public": [...], "mine": [...]}`; `public` carries only the handle, name, member count and `mine`, while `mine` adds `role`, and only the owner sees `pendingInvites` |
+| `POST /rooms/create` | `{"name": "...", "visibility": "public" \| "link" \| "invite"}` | success `200 {"room": {...}}`; `400 invalid_request` (name or visibility not allowed); `400 duplicate_name`; `400 room_limit` |
+| `POST /rooms/leave` | `{"handle": "..."}` | success `200 {"left": true}`; an owner gets `400 owner_cannot_leave`; somebody who was not on the list gets `200 {"left": false}` |
+| `POST /rooms/invite` | `{"handle": "...", "address": "..."}` | success `200 {"pending": [...]}`; a non-owner gets `403 not_owner` |
+| `POST /rooms/uninvite` | `{"handle": "...", "address": "..."}` | success `200 {"pending": [...]}`; a non-owner gets `403 not_owner` |
+| `POST /rooms/deactivate` | `{"handle": "..."}` | success `200 {"evicted": n, "room": {...}}`, where `evicted` is how many people were removed just now |
+| `POST /rooms/reactivate` | `{"handle": "..."}` | success `200 {"room": {...}}`; if somebody took the name meanwhile, `400 duplicate_name` |
+| `POST /rooms/rename` | `{"handle": "...", "name": "..."}` | success `200 {"room": {...}}`; `400 duplicate_name`; an unknown handle is `404 room_not_found` |
+
+3 rules belong together because each 1 is easy to misread:
+
+* **Entering a room is not an endpoint.** Entering means opening a connection with `?room=` (see
+  "Rooms and admission" above); there is no `join` on the HTTP side. "I have been in this room" is
+  recorded by that connection, after which the room appears under `mine` in `GET /rooms`.
+* **An invitation and a visit are 2 facts.** A row created by walking in yourself never shows up in
+  `pendingInvites`; only a name the owner typed does - otherwise the owner would be shown people they
+  never invited.
+* **The list carries no address.** A room response contains no owner mailbox, only the value of
+  `role` (`owner` or `member`); the reason is the same 1 as keeping account ids out of the presence
+  list.
+
+`public` in `GET /rooms` is ordered by **most people first**, ties broken by creation time, so a room
+that was just created and has nobody in it yet sits behind the busy ones. That is not a bug.
+
 ## Rooms and admission
 
 `/ws` picks the room with the `room` query parameter: `ws://127.0.0.1:4000/ws?room=<handle>`.
@@ -382,6 +414,9 @@ to be reclaimed are the server's own.
 | Item | Value |
 | :--- | :--- |
 | Name length | 24 code points |
+| Room name length | 1 to 32 code points (too long is refused, not shortened) |
+| Rooms per account | 20 active rooms |
+| People per room | 50 (an owner is never subject to their own room's cap) |
 | Message length | 1000 code points |
 | History retention | the most recent 200 messages per room |
 | Protocol frame length ceiling | 8192 |
