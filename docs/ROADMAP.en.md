@@ -126,3 +126,9 @@ Ordered by "leaving this out makes the 2 sections above harder":
    the 2 false positives fixed this round were confirmed as well. Making it repeatable
    needs the checkers to accept a target file first; until then a test could only scan the
    whole repository, and its result would drift with the content.
+11. **Interface components have no render tests.** What changed this round is which row
+   appears in which state, and it was verified by rendering the component to a string once
+   per state and then throwing the script away - the test pattern is `tests/*.test.ts`, so a
+   file containing JSX is outside it. There are 2 ways to close this: widen the pattern to
+   include `.test.tsx`, or bring in a DOM environment. Whichever comes first lands the 1st
+   component-level test, so one of them eventually gets picked.

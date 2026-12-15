@@ -18,14 +18,12 @@ const PHASE_TONE: Record<MachinePhase, string> = {
 
 export function ConnectionBanner({
   phase,
-  queuedCount,
   lastError,
 }: {
   phase: MachinePhase;
-  queuedCount: number;
   lastError: string | null;
 }) {
-  if (phase === 'ready' && queuedCount === 0 && lastError === null) {
+  if (phase === 'ready' && lastError === null) {
     return null;
   }
 
@@ -34,10 +32,7 @@ export function ConnectionBanner({
       className={`flex items-center gap-3 border-b px-4 py-2 text-sm ${PHASE_TONE[phase]}`}
       role="status"
     >
-      <span>{PHASE_LABEL[phase]}</span>
-      {queuedCount > 0 && (
-        <span className="text-xs opacity-80">等待送出 {String(queuedCount)} 則</span>
-      )}
+      {phase !== 'ready' && <span>{PHASE_LABEL[phase]}</span>}
       {lastError !== null && <span className="ml-auto truncate text-xs opacity-80">{lastError}</span>}
     </div>
   );

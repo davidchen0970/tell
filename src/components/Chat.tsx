@@ -60,6 +60,8 @@ export function Chat({
   }
 
   const myId = snapshot.self?.id ?? null;
+  const pendingHint =
+    snapshot.queuedCount > 0 ? `${String(snapshot.queuedCount)} 則尚未送出` : null;
 
   return (
     <main className="flex h-full flex-col bg-zinc-950 text-zinc-100">
@@ -77,11 +79,7 @@ export function Chat({
         </button>
       </header>
 
-      <ConnectionBanner
-        phase={snapshot.phase}
-        queuedCount={snapshot.queuedCount}
-        lastError={snapshot.lastError}
-      />
+      <ConnectionBanner phase={snapshot.phase} lastError={snapshot.lastError} />
 
       <div className="flex min-h-0 flex-1">
         <ul ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
@@ -127,8 +125,8 @@ export function Chat({
           </button>
         </div>
         <p className="mt-1 flex h-4 items-center justify-between px-1 text-xs">
-          <span className="text-rose-400">
-            {tooLong ? `已超過 ${String(TEXT_MAX_LENGTH)} 字元上限，請修剪後再送出` : ''}
+          <span className={tooLong ? 'text-rose-400' : 'text-zinc-500'}>
+            {tooLong ? `已超過 ${String(TEXT_MAX_LENGTH)} 字元上限，請修剪後再送出` : (pendingHint ?? '')}
           </span>
           <span className={tooLong ? 'text-rose-400' : 'text-zinc-600'}>
             {String(countChars(resolved))} / {String(TEXT_MAX_LENGTH)}
