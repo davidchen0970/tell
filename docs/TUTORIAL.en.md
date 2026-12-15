@@ -113,17 +113,30 @@ that process was still using the old value.
 
 ## 3. Seeing the room rules for yourself
 
+### The 1st page is signing in, not a room
+
+Opening <http://127.0.0.1:5173> shows the sign-in page and no room list at all - the list belongs to
+the account, so no sign-in means no list. Nothing is really mailed in development: press "sign in with
+a code" and the code is printed in the `npm run dev` terminal output, on the line naming your address.
+After signing in you choose a name once (it belongs to the account, so another browser shows the same
+name) and only then comes the room list.
+
+Seeing "each other" takes **2 different mailbox addresses**: 2 tabs of the same account are 1 person
+inside the room.
+
 ### A repeated name gains a suffix
 
-Open 2 tabs with the same name and the 2nd gets a suffixed name while the first is untouched.
-The suffix exists because a name is only for display - rejecting it would keep the 2nd person
-out of the room entirely.
+When 2 **different accounts** pick the same name, the 2nd gets a suffixed name while the 1st is
+untouched. The suffix exists because a name is only for display - rejecting it would keep the 2nd
+person out of the room entirely. The 2nd tab of the same account never reaches this rule: it is the
+same member.
 
 ### Joins and leaves go to everybody else
 
-You never see your own join announcement, but the others do; closing one tab shows the others
-"so-and-so left the room". While nobody has verified, 2 tabs of one person are 2 members - section
-4 shows what changes after verification.
+You never see your own join announcement, but the others do; closing 1 tab shows the others
+"so-and-so left the room". When 1 person has 2 tabs, closing 1 of them produces **no** leave
+announcement - that person is still in the room, and only the last connection ending announces a
+departure.
 
 ### Restarting the server does not wipe the history of the same room
 
@@ -137,14 +150,17 @@ The 1st start on the new format adds 2 lines to the log: the history table was r
 per room, and which file the old rows were exported to. Those 2 lines appear once and no later start
 mentions them again.
 
-### Rooms are picked from the URL for now, with no interface to pick them
+### The home page manages rooms, the URL still reaches them straight
 
-To name a room, put the query parameter on the address: `ws://127.0.0.1:4000/ws?room=<handle>`;
-without it you get the system room, the one the browser connects to today. The interface gets a room
-list and a way to switch in the next phase, so what can be verified now is 2 things: connecting with
-a handle that does not exist yields 1 `error` frame with `room_not_found` and then a close with code
-1008, and a connection that is not signed in cannot leave the system room - it gets
-`sign_in_required`. Both paths are exercised by the end-to-end suite rather than inferred.
+Creating a room, the public list, invitations, deactivating and reopening all happen on the home page.
+To skip it and go straight to a room, put the query parameter on the address:
+`http://127.0.0.1:5173/?room=<handle>` (the same works on the protocol address,
+`ws://127.0.0.1:4000/ws?room=<handle>`); without it you get the system room, the lobby every signed-in
+account starts in.
+
+Opening a protocol address without signing in answers 1 `error` frame with `sign_in_required` and then
+closes with code 1008, while a handle that does not exist answers `room_not_found`. Those 2 codes mean
+2 different things, and the end-to-end suite walks both paths instead of leaving them inferred.
 
 ## 4. Walking through account verification by hand
 

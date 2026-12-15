@@ -323,17 +323,25 @@ Forgetting is deliberate, and worth separating from an emptying: the registry do
 when its last person leaves, because each room's history and restart token are long-lived state and
 closing then reopening would buy 1 extra full redraw for nothing. Only deactivation removes a hub.
 
-### Unsigned-in connections reach the system room only - a transitional rule
+### Signing in is the door to every room; anonymous connections have no exception left
 
-Mandatory sign-in is the direction, but the home page and its sign-in flow have not landed yet. If
-every room demanded a credential today, a person opening the page would get `sign_in_required` while
-no part of the interface offers a way to sign in - which locks everybody out of the only path to
-signing in. So the current rule is: unsigned-in connections are admitted to the system room only.
+The protocol carried 1 transitional rule: an unsigned-in connection could still enter the system room,
+because at the time no part of the interface offered a way to sign in and closing everything would have
+locked people out of the only path to signing in. The phase that shipped the home page deleted that
+exception. What remains is not a preference for being stricter but a concrete consequence: while any 1
+room can be entered anonymously, "the room list belongs to the account" has a hole that can be walked
+around, and presence, history and invitation seats all have to handle 2 kinds of identity at once.
 
-The condition that removes it is written down so a transition does not become permanent: **the phase
-that ships the home page and sign-in must delete this exception**. At that point the 1st page an
-unsigned-in person sees is signing in, not a room, and the system room becomes 1 public room in the
-list rather than a room with special passage rights.
+3 points of the resulting contract are worth writing down: a broken credential, a signed-out credential
+and no credential answer with the same `sign_in_required` (the difference is not leaked); the `?room=`
+default decides only "which room if none was picked" and is no longer a passage right; and signing out
+now closes the room instead of downgrading the same connection to anonymous - otherwise a user believes
+they signed out while the room keeps broadcasting to them.
+
+The cost is stated too: development and testing can no longer "open a tab and be in a room", so the
+end-to-end suites now **write the credential into the database the server is about to open** rather than
+loosening a rate limit or leaving a test-only back door. The verification flow keeps its own end-to-end
+coverage.
 
 ### A too-long room name is refused, not shortened
 
@@ -509,7 +517,7 @@ decided against it" look the same in the code; only writing them down tells them
 | Name suffixes consider only the members online right now | 2 people with the same name, one leaves and the other reloads | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration |
 | A verified account does not own its name | It re-enters the room and its name happens to be taken | Owning a name needs a "rename" action to lean on, otherwise an account that grabs a name is stuck forever; neither the interface nor the flow exists, so it is not half-built here |
 | A new verification does not invalidate credentials on other devices | A mailbox is briefly in someone else's hands and then taken back | Turning a new verification into a kick-everyone-out event pretends it is a password reset. Changing a password and an administrator reset do revoke the other credentials, but the "which devices do I have" list with its controls is still an unfinished feature rather than 1 flag |
-| Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header and degrades to an anonymous connection when it does not, with no error. There is no real browser here to test that half; the end-to-end suite can only prove the server side is correct |
+| Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header, and when it does not the connection is refused with `sign_in_required` exactly like a missing credential, with no extra error. There is no real browser here to test that half; the end-to-end suite can only prove the server side is correct |
 | The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |
 | Chinese still reaches the CI log | An end-to-end failure prints the server's own log, or an assertion diff carries Chinese data | That is product output and test data; translating it would mean changing the wording a user sees. Converging it needs bilingual product text first |
 | History is retained only for the most recent 200 messages | The conversation outgrows the ring buffer | Keeping the retention bounded is what avoids designing a second pagination protocol |

@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase } from '../../server/database.ts';
+import { openSessions } from '../../server/sessions.ts';
 import type { ChildProcess } from 'node:child_process';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import WebSocket from 'ws';
@@ -9,6 +14,7 @@ import { parseServerMessage } from '../../shared/validate.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
 export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+export const SESSION_COOKIE = 'tell.session';
 export const READY_TIMEOUT_MS = 25_000;
 
 export interface ManagedServer {
@@ -28,6 +34,43 @@ export function startServer(port: number, extraEnv: Record<string, string> = {})
   child.stdout?.on('data', (chunk: string) => logs.push(chunk));
   child.stderr?.on('data', (chunk: string) => logs.push(chunk));
   return { child, logs };
+}
+
+export interface SeededStore {
+  directory: string;
+  dbPath: string;
+  tokens: string[];
+  cookie(index: number): string;
+  dispose(): void;
+}
+
+export function seededStore(people = 40): SeededStore {
+  const directory = mkdtempSync(join(tmpdir(), 'tell-e2e-store-'));
+  const dbPath = join(directory, 'tell.db');
+  const db = openDatabase(dbPath);
+  const sessions = openSessions(db);
+  const tokens: string[] = [];
+
+  for (let index = 0; index < people; index += 1) {
+    tokens.push(sessions.issue(`seed${String(index)}@e2e.test`));
+  }
+  db.close();
+
+  return {
+    directory,
+    dbPath,
+    tokens,
+    cookie(index) {
+      const token = tokens[index];
+      if (token === undefined) {
+        throw new Error(`the seeded store has ${String(people)} people, index ${String(index)} was not issued`);
+      }
+      return `${SESSION_COOKIE}=${token}`;
+    },
+    dispose() {
+      rmSync(directory, { recursive: true, force: true });
+    },
+  };
 }
 
 export function stopServer(server: ManagedServer): Promise<void> {

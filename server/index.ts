@@ -149,7 +149,7 @@ function admit(handle: string, address: string | null): { ok: true } | { ok: fal
     return { ok: false, reason: 'room_deactivated' };
   }
   if (address === null) {
-    return handle === SYSTEM_ROOM_HANDLE ? { ok: true } : { ok: false, reason: 'sign_in_required' };
+    return { ok: false, reason: 'sign_in_required' };
   }
   const outcome = rooms.canJoin(handle, address);
   if (outcome.ok) {

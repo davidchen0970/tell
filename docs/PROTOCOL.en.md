@@ -265,9 +265,11 @@ people only. `/health` is the opposite - it is the **total across every room** a
 reports `rooms`, how many rooms are live right now. "How many people in total" and "how many people
 in this room" are therefore 2 different questions, and the 2nd one is not on `/health`.
 
-A connection that is not signed in can currently enter the system room only; any other room answers
-`sign_in_required`. That is a transitional rule, and why it exists and what removes it are written in
-[DECISIONS](DECISIONS.en.md).
+**Every room requires signing in**, the system room included: a connection without a credential is
+answered with `sign_in_required`. A broken credential, a signed-out one and no credential at all produce
+the same answer, so the interface cannot - and should not - tell those 3 apart. The `?room=` default is
+still the system room, but that now only decides "which room if none was picked"; it is no longer a door
+that opens without a credential.
 
 ## Reconnect and history replay
 
@@ -329,14 +331,18 @@ different names, and that is precisely what mailbox verification should not hand
 
 **The name belongs to the account.** For a connection carrying a credential, the room shows the
 account nickname and `hello.name` is ignored. While an account has no nickname yet, the name from
-`hello` is still what people see - that is transitional, and the home page phase closes that path too.
+`hello` is still what people see - the home page never lets a user reach that state (a name is required
+before entering), and it stays in the protocol so the server does not need 1 more refusal code for
+"not named yet".
 A rename takes effect on the **next connection**: existing connections of the same account are not
 kicked out, but the next time any of them enters a room it brings the new name, and the presence list is
 updated and resent whole. Keeping the name at the connection layer was the original design, and what
 it produced was 1 person appearing under 2 names in the same room after switching browsers.
 
-A connection that arrives with an expired or unrecognised credential is treated as anonymous
-and gets no error. The client asks `GET /verify/session` on its own, so it can tell the user
+A connection that asks the HTTP endpoints with an expired or unrecognised credential gets exactly the
+answer an absent credential gets, with no extra error; using that same credential to open a room
+connection is refused with `sign_in_required` - it no longer degrades into "anonymous, but still
+allowed in". The client asks `GET /verify/session` on its own, so it can tell the user
 "you are signed out" instead of letting them sit in the room believing they are verified.
 ## The claiming rule for optimistic updates
 

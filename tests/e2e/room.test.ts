@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openDatabase } from '../../server/database.ts';
+import { openSessions } from '../../server/sessions.ts';
 import {
   DEV_HOST,
   DEV_PORT,
@@ -12,8 +14,17 @@ import {
   WS_PATH,
   seqOf,
 } from '../../shared/protocol.ts';
-import { codeFromLog, freePort, RoomClient, startServer, stopServer, waitHealthy } from './support.ts';
-import type { ManagedServer } from './support.ts';
+import {
+  codeFromLog,
+  freePort,
+  RoomClient,
+  seededStore,
+  SESSION_COOKIE,
+  startServer,
+  stopServer,
+  waitHealthy,
+} from './support.ts';
+import type { ManagedServer, SeededStore } from './support.ts';
 import { devProxy, httpTargetOf } from '../../vite.config.ts';
 import type { ServerMessage, WelcomeMessage } from '../../shared/protocol.ts';
 
@@ -27,6 +38,17 @@ async function answersAt(url: string): Promise<boolean> {
     return response.ok;
   } catch {
     return false;
+  }
+}
+
+function devServerCookie(): string {
+  const dbPath = process.env['DB_PATH'] ?? 'server/data/tell.db';
+  const db = openDatabase(dbPath);
+  try {
+    const token = openSessions(db).issue('proxy.e2e@corp.example');
+    return `${SESSION_COOKIE}=${token}`;
+  } finally {
+    db.close();
   }
 }
 
@@ -49,22 +71,32 @@ const tag = (label: string): string =>
 
 describe('end-to-end: 2 real connections receive one another', () => {
   let server: ManagedServer | null = null;
+  let store: SeededStore | null = null;
   let wsUrl = '';
+  let issuedPeople = 0;
+
+  function person(): RoomClient {
+    const cookie = store?.cookie(issuedPeople) ?? '';
+    issuedPeople += 1;
+    return new RoomClient(wsUrl, undefined, { cookie });
+  }
 
   before(async () => {
+    store = seededStore();
     const port = await freePort();
     wsUrl = `ws://127.0.0.1:${String(port)}${WS_PATH}`;
-    server = startServer(port);
+    server = startServer(port, { DB_PATH: store.dbPath });
     await waitHealthy(server, port);
   });
 
   after(() => {
     server?.child.kill('SIGKILL');
+    store?.dispose();
   });
 
   it('sending works in both directions, and both sides see the same message id', async () => {
-    const a = new RoomClient(wsUrl);
-    const b = new RoomClient(wsUrl);
+    const a = person();
+    const b = person();
     await a.hello('t_a', '甲');
     await b.hello('t_b', '乙');
 
@@ -90,10 +122,10 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('the joined and left announcements go only to the other members', async () => {
-    const first = new RoomClient(wsUrl);
+    const first = person();
     await first.hello('t_first', '先來者');
 
-    const second = new RoomClient(wsUrl);
+    const second = person();
     const secondWelcome = await second.hello('t_second', '後來者');
     assert.equal(secondWelcome.members.length, 2);
 
@@ -114,10 +146,10 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('after reconnecting only the part that was not received is replayed', async () => {
-    const anchor = new RoomClient(wsUrl);
+    const anchor = person();
     const anchorWelcome = await anchor.hello('t_anchor', '常駐者');
 
-    const flaky = new RoomClient(wsUrl);
+    const flaky = person();
     await flaky.hello('t_flaky', '浮動者');
     const beforeText = tag('斷線前');
     anchor.sendText('f1', beforeText);
@@ -132,7 +164,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
     anchor.sendText('f2', duringText);
     await anchor.waitFor((frame) => frame.type === 'chat' && frame.entry.text === duringText);
 
-    const back = new RoomClient(wsUrl);
+    const back = person();
     const welcome = await back.hello('t_flaky', '浮動者', {
       knownEpoch: anchorWelcome.epoch,
       knownSeq,
@@ -152,7 +184,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('a binary frame is closed with 1003', async () => {
-    const client = new RoomClient(wsUrl);
+    const client = person();
     await client.hello('t_bin', '二進位');
     client.sendBinary('這不是 JSON');
 
@@ -160,7 +192,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('past the transport frame ceiling the transport layer closes the line directly', async () => {
-    const client = new RoomClient(wsUrl);
+    const client = person();
     await client.hello('t_big', '超大者');
     client.sendRaw(JSON.stringify({ type: 'chat', clientMsgId: 'big', text: 'a'.repeat(40_000) }));
 
@@ -168,7 +200,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('flooding hits the rate limit, and the rejection brings clientMsgId back', async () => {
-    const client = new RoomClient(wsUrl);
+    const client = person();
     await client.hello('t_spam', '洗版者');
     for (let index = 0; index < 40; index += 1) {
       client.sendText(`s${String(index)}`, tag('刷'));
@@ -181,8 +213,8 @@ describe('end-to-end: 2 real connections receive one another', () => {
   });
 
   it('one person being rate limited does not stop anyone else from sending', async () => {
-    const noisy = new RoomClient(wsUrl);
-    const quiet = new RoomClient(wsUrl);
+    const noisy = person();
+    const quiet = person();
     await noisy.hello('t_noisy', '吵的人');
     await quiet.hello('t_quiet', '安靜的人');
     for (let index = 0; index < 45; index += 1) {
@@ -208,7 +240,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
       t.skip(`${missing}, so the proxy path was not exercised this round`);
       return;
     }
-    const proxied = new RoomClient(PROXY_URL);
+    const proxied = new RoomClient(PROXY_URL, undefined, { cookie: devServerCookie() });
     const welcome = await proxied.hello('t_proxy', '代理者');
     assert.equal(welcome.self.name, '代理者');
 
@@ -220,7 +252,7 @@ describe('end-to-end: 2 real connections receive one another', () => {
     assert.notStrictEqual(echoed, null);
     proxied.close();
 
-    const roomProxied = new RoomClient(PROXY_URL_WITH_ROOM);
+    const roomProxied = new RoomClient(PROXY_URL_WITH_ROOM, undefined, { cookie: devServerCookie() });
     const roomWelcome = await roomProxied.hello('t_proxy_room', '代理選房間');
     assert.equal(
       roomWelcome.self.name,
@@ -234,11 +266,14 @@ describe('end-to-end: 2 real connections receive one another', () => {
 describe('end-to-end: graceful close', () => {
   it('the client is told the reason before closing, and the line then comes down with 1001', async () => {
     const port = await freePort();
-    const server = startServer(port);
+    const store = seededStore();
+    const server = startServer(port, { DB_PATH: store.dbPath });
     try {
       await waitHealthy(server, port);
 
-      const client = new RoomClient(`ws://127.0.0.1:${String(port)}${WS_PATH}`);
+      const client = new RoomClient(`ws://127.0.0.1:${String(port)}${WS_PATH}`, undefined, {
+        cookie: store.cookie(0),
+      });
       await client.hello('t_bye', '留守者');
 
       server.child.kill('SIGTERM');
@@ -251,6 +286,7 @@ describe('end-to-end: graceful close', () => {
       assert.equal(await client.waitForClose(), 1001);
     } finally {
       server.child.kill('SIGKILL');
+      store.dispose();
     }
   });
 });
@@ -259,14 +295,17 @@ describe('end-to-end: restarting with a database attached', () => {
   it('the same epoch is reused and the sequence number keeps counting, and reconnecting replays only the gap', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tell-e2e-'));
     const dbPath = join(dir, 'tell.db');
+    const seeded = seededStore(2);
     let server: ManagedServer | null = null;
 
     try {
       const firstPort = await freePort();
-      server = startServer(firstPort, { DB_PATH: dbPath });
+      server = startServer(firstPort, { DB_PATH: seeded.dbPath });
       await waitHealthy(server, firstPort);
 
-      const before = new RoomClient(`ws://127.0.0.1:${String(firstPort)}${WS_PATH}`);
+      const before = new RoomClient(`ws://127.0.0.1:${String(firstPort)}${WS_PATH}`, undefined, {
+        cookie: seeded.cookie(0),
+      });
       const firstWelcome = await before.hello('t_keep', '存檔者');
       const text = tag('重啟前');
       before.sendText('k1', text);
@@ -281,10 +320,12 @@ describe('end-to-end: restarting with a database attached', () => {
       server = null;
 
       const secondPort = await freePort();
-      server = startServer(secondPort, { DB_PATH: dbPath });
+      server = startServer(secondPort, { DB_PATH: seeded.dbPath });
       await waitHealthy(server, secondPort);
 
-      const after = new RoomClient(`ws://127.0.0.1:${String(secondPort)}${WS_PATH}`);
+      const after = new RoomClient(`ws://127.0.0.1:${String(secondPort)}${WS_PATH}`, undefined, {
+        cookie: seeded.cookie(1),
+      });
       const replay = await after.hello('t_other', '後來者', {
         knownEpoch: firstWelcome.epoch,
         knownSeq: lastSeq - 1,
@@ -309,6 +350,7 @@ describe('end-to-end: restarting with a database attached', () => {
       after.close();
     } finally {
       server?.child.kill('SIGKILL');
+      seeded.dispose();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -318,16 +360,26 @@ describe('end-to-end: the verification endpoints', () => {
   let server: ManagedServer | null = null;
   let base = '';
 
+  let verifyStore: SeededStore | null = null;
+
   before(async () => {
+    verifyStore = seededStore();
     const port = await freePort();
-    server = startServer(port);
+    server = startServer(port, { DB_PATH: verifyStore.dbPath });
     await waitHealthy(server, port);
     base = `http://127.0.0.1:${String(port)}`;
   });
 
   after(() => {
     server?.child.kill('SIGKILL');
+    verifyStore?.dispose();
   });
+
+  function witness(index: number): RoomClient {
+    return new RoomClient(`ws://${base.slice('http://'.length)}${WS_PATH}`, undefined, {
+      cookie: String(verifyStore?.cookie(index)),
+    });
+  }
 
   async function post(
     path: string,
@@ -408,11 +460,10 @@ describe('end-to-end: the verification endpoints', () => {
   });
 
   it('a verified identity never lets the address appear in any downstream frame', async () => {
-    const wsUrl = `ws://${base.slice('http://'.length)}${WS_PATH}`;
-    const watcher = new RoomClient(wsUrl);
+    const watcher = witness(0);
     await watcher.hello('t_watch', '觀察者');
 
-    const verifier = new RoomClient(wsUrl);
+    const verifier = witness(1);
     await verifier.hello('t_verify', '驗證者');
     const requested = await post('/verify/request', { address: 'in.room@corp.example' });
     assert.equal(requested.status, 202);
@@ -435,14 +486,17 @@ describe('end-to-end: the verification endpoints', () => {
   });
 });
 
-describe('end-to-end: entering the room with a credential', () => {
+describe('end-to-end: signing in is the only way into any room', () => {
   let server: ManagedServer | null = null;
   let base = '';
   let wsUrl = '';
 
+  let credentialStore: SeededStore | null = null;
+
   before(async () => {
+    credentialStore = seededStore();
     const port = await freePort();
-    server = startServer(port);
+    server = startServer(port, { DB_PATH: credentialStore.dbPath });
     await waitHealthy(server, port);
     base = `http://127.0.0.1:${String(port)}`;
     wsUrl = `ws://${base.slice('http://'.length)}${WS_PATH}`;
@@ -450,7 +504,22 @@ describe('end-to-end: entering the room with a credential', () => {
 
   after(() => {
     server?.child.kill('SIGKILL');
+    credentialStore?.dispose();
   });
+
+  function seededPerson(index: number, name: string): RoomClient {
+    const client = new RoomClient(wsUrl, undefined, { cookie: String(credentialStore?.cookie(index)) });
+    void client.hello(`t_seed_${String(index)}`, name);
+    return client;
+  }
+
+  async function refuse(cookie?: string): Promise<string | null> {
+    const client = cookie === undefined ? new RoomClient(wsUrl) : new RoomClient(wsUrl, undefined, { cookie });
+    await client.open();
+    const frame = await client.waitFor((candidate) => candidate.type === 'error');
+    await client.waitForClose();
+    return frame !== null && frame.type === 'error' ? frame.code : null;
+  }
 
   async function post(path: string, payload: unknown): Promise<Response> {
     return fetch(`${base}${path}`, {
@@ -501,7 +570,7 @@ describe('end-to-end: entering the room with a credential', () => {
   it('2 connections of the same account are only 1 person in the room', async () => {
     const address = 'twotabs@corp.example';
     const cookie = await cookieFor(address);
-    const watcher = new RoomClient(wsUrl);
+    const watcher = new RoomClient(wsUrl, undefined, { cookie: String(credentialStore?.cookie(0)) });
     await watcher.hello('t_watch', `旁觀者${tag('v')}`);
 
     const laptop = new RoomClient(wsUrl, undefined, { cookie });
@@ -533,7 +602,7 @@ describe('end-to-end: entering the room with a credential', () => {
     watcher.close();
   });
 
-  it('after signing out, the same credential no longer reaches a verified identity', async () => {
+  it('signing out closes the room, rather than downgrading the same connection to anonymous', async () => {
     const address = 'signout@corp.example';
     const cookie = await cookieFor(address);
 
@@ -548,23 +617,29 @@ describe('end-to-end: entering the room with a credential', () => {
     const after = await ask('/verify/session', 'GET', cookie);
     assert.deepEqual(await after.json(), { verified: false });
 
-    const anonymous = new RoomClient(wsUrl, undefined, { cookie });
-    const welcome = await anonymous.hello('t_after', `簽出後${tag('v')}`);
-    const mine = welcome.members.find((member) => member.id === welcome.self.id);
-    assert.equal(mine?.verified, undefined);
-
-    anonymous.close();
+    const afterSigningOut = await refuse(cookie);
+    assert.equal(afterSigningOut, 'sign_in_required', 'a revoked credential must not reach a room by falling back to anonymous');
   });
 
-  it('a broken credential degrades to an anonymous connection, blocking nothing and reporting no error', async () => {
-    const junk = new RoomClient(wsUrl, undefined, { cookie: 'tell.session=not-a-real-token-at-all' });
-    const welcome = await junk.hello('t_junk', `壞憑證${tag('v')}`);
-    const mine = welcome.members.find((member) => member.id === welcome.self.id);
+  it('a broken credential is refused exactly like no credential at all, so nothing is leaked about why', async () => {
+    const junk = await refuse('tell.session=not-a-real-token-at-all');
+    const missing = await refuse();
 
-    assert.equal(mine?.verified, undefined);
+    assert.equal(junk, 'sign_in_required');
+    assert.equal(junk, missing, 'the answer must not distinguish a bad token from no token');
+
     const checked = await ask('/verify/session', 'GET', 'tell.session=not-a-real-token-at-all');
     assert.deepEqual(await checked.json(), { verified: false });
-    junk.close();
+  });
+
+  it('the first page of the product is the only way in, so an unauthenticated socket never joins', async () => {
+    const name = `已登入者${tag('v')}`;
+    const joiner = seededPerson(1, name);
+    const welcomeFrame = await joiner.waitFor((frame) => frame.type === 'welcome');
+
+    assert.ok(welcomeFrame !== null && welcomeFrame.type === 'welcome', 'a seeded credential still opens the door');
+    assert.equal(welcomeFrame.self.name, name, 'an account without a nickname is still named by its hello');
+    joiner.close();
   });
 
   it('the credential endpoints enforce the origin allowlist too, so a cross-site request gets nothing in', async () => {

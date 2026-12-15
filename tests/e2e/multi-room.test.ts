@@ -11,16 +11,18 @@ import {
 } from '../../shared/protocol.ts';
 import { openDatabase } from '../../server/database.ts';
 import { openRooms } from '../../server/rooms.ts';
+import { openSessions } from '../../server/sessions.ts';
 import {
   RoomClient,
   codeFromLog,
   createClient,
   freePort,
+  seededStore,
   startServer,
   stopServer,
   waitHealthy,
 } from './support.ts';
-import type { Client, ManagedServer } from './support.ts';
+import type { Client, ManagedServer, SeededStore } from './support.ts';
 import type { RejectMessage, ServerMessage } from '../../shared/protocol.ts';
 
 const ORIGIN = DEV_SAME_MACHINE_ORIGINS[0] ?? 'http://127.0.0.1:5173';
@@ -34,6 +36,15 @@ let server: ManagedServer | null = null;
 let base = '';
 let wsBase = '';
 let directory = '';
+const tokens: string[] = [];
+
+function witness(index = 0, room?: string): RoomClient {
+  const token = tokens[index];
+  if (token === undefined) {
+    throw new Error(`no seeded credential at index ${String(index)}`);
+  }
+  return new RoomClient(wsUrl(room), ORIGIN, { cookie: `tell.session=${token}` });
+}
 
 function wsUrl(room?: string): string {
   if (room === undefined) {
@@ -76,6 +87,11 @@ before(async () => {
     [[LINK_ROOM, 'link'], [PRIVATE_ROOM, 'invite']],
   );
 
+  const sessions = openSessions(seeded);
+  for (let index = 0; index < 12; index += 1) {
+    tokens.push(sessions.issue(`witness${String(index)}@e2e.test`));
+  }
+
   const port = await freePort();
   server = startServer(port, { DB_PATH: dbPath });
   await waitHealthy(server, port);
@@ -91,17 +107,28 @@ after(async () => {
 });
 
 describe('end-to-end: the room is chosen when the connection is made', () => {
-  it('takes anybody into the system room without a room in the address, which is the old behaviour', async () => {
-    const client = new RoomClient(wsUrl());
-    const welcome = await client.hello('t_legacy', '舊行為');
+  it('names the room in the welcome, which is what the header shows instead of a handle', async () => {
+    const client = witness(0);
+    const welcome = await client.hello('t_named', '大廳客');
 
-    assert.equal(welcome.self.name, '舊行為');
+    assert.equal(welcome.self.name, '大廳客');
     assert.equal(welcome.roomName, '公共大廳', 'the header has to say which room this is, not the handle');
     client.terminate();
   });
 
+  it('refuses even the system room to a connection that is not signed in', async () => {
+    const client = new RoomClient(wsUrl());
+    await client.open();
+    await client.waitFor((frame) => frame.type === 'error');
+
+    assert.equal(errorCode(client), 'sign_in_required');
+    assert.equal(await client.waitForClose(), 1008);
+  });
+
   it('treats an empty room parameter as no parameter, which is what the client already assumes', async () => {
-    const client = new RoomClient(`${wsBase}?${ROOM_QUERY_PARAM}=`);
+    const client = new RoomClient(`${wsBase}?${ROOM_QUERY_PARAM}=`, ORIGIN, {
+      cookie: `tell.session=${String(tokens[1])}`,
+    });
     const welcome = await client.hello('t_empty', '空參數');
 
     assert.equal(welcome.self.name, '空參數', 'an empty handle used to answer room_not_found while the client meant the lobby');
@@ -195,10 +222,12 @@ describe('end-to-end: health across rooms', () => {
   let quietServer: ManagedServer | null = null;
   let quietBase = '';
   let quietWs = '';
+  let quietStore: SeededStore | null = null;
 
   before(async () => {
     const port = await freePort();
-    quietServer = startServer(port);
+    quietStore = seededStore(4);
+    quietServer = startServer(port, { DB_PATH: quietStore.dbPath });
     await waitHealthy(quietServer, port);
     quietBase = `http://127.0.0.1:${String(port)}`;
     quietWs = `ws://127.0.0.1:${String(port)}${WS_PATH}`;
@@ -208,6 +237,7 @@ describe('end-to-end: health across rooms', () => {
     if (quietServer !== null) {
       await stopServer(quietServer);
     }
+    quietStore?.dispose();
   });
 
   async function health(): Promise<{ rooms: number; members: number; connections: number; historySize: number }> {
@@ -228,13 +258,15 @@ describe('end-to-end: health across rooms', () => {
     const before = await health();
     assert.equal(before.members, 0, 'a server nobody has entered cannot report members');
 
-    const lobby = new RoomClient(quietWs);
+    const lobby = new RoomClient(quietWs, ORIGIN, { cookie: String(quietStore?.cookie(0)) });
     await lobby.hello('t_health_a', '健康檢查甲');
     const oneRoom = await health();
     assert.equal(oneRoom.rooms, 1, 'the 1 room with a person in it is live');
     assert.equal(oneRoom.members, 1);
 
-    const elsewhere = new RoomClient(`${quietWs}?${ROOM_QUERY_PARAM}=${SYSTEM_ROOM_HANDLE}`);
+    const elsewhere = new RoomClient(`${quietWs}?${ROOM_QUERY_PARAM}=${SYSTEM_ROOM_HANDLE}`, ORIGIN, {
+      cookie: String(quietStore?.cookie(1)),
+    });
     await elsewhere.hello('t_health_b', '健康檢查乙');
     const stillOne = await health();
     assert.equal(stillOne.rooms, 1, 'the same handle entered twice is still 1 room');
@@ -245,7 +277,7 @@ describe('end-to-end: health across rooms', () => {
   });
 
   it('keeps the totals honest after everybody leaves, which is what an operator reads', async () => {
-    const inside = new RoomClient(quietWs);
+    const inside = new RoomClient(quietWs, ORIGIN, { cookie: String(quietStore?.cookie(2)) });
     await inside.hello('t_health_c', '短暫訪問');
     inside.terminate();
     const deadline = Date.now() + 5000;

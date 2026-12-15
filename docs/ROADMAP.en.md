@@ -40,19 +40,20 @@ change them here first, and move each one into DECISIONS in the phase that deliv
 this file is filed by shelf life, and the semantics of protocol fields do not live here.
 
 This section used to be labelled "not implemented", which stopped being true, so it now states the
-status item by item. **Implemented and tested**: items 2, 4, 6, 7, 9, 10, 11, 12 and 13 (creating and
-deactivating rooms, invitations, data kept, caps with refusal codes, showing the reason before removing
-people, 1 sequence and 1 restart token per room, exporting the old history before rebuilding).
-**Half done**: item 1 has password login and administrator reset, but the forced conversion "a verified
-account must set a password the next time it signs in with a code" is not implemented, so the 3 account
-states still coexist; item 8 has "nobody sees a room list without signing in" (`GET /rooms` answers 403)
-but not "the home page lists public rooms" - that list exists only on the endpoint so far. **Not
-started**: item 5 (sign-in as the only page for a person who is not signed in, together with the quick
-start and tutorial passages that say "open 2 tabs and you will see each other") and item 14 (a nickname
-belongs to the account, so renaming becomes account settings).
+status item by item.
 
-Items 5, 8 and 14 are 3 faces of the same thing, so they land in the same phase, and that phase is
-called the home page.
+**Implemented and tested**: items 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 14. That covers creating and
+deactivating rooms with invitations (data kept), the 3 admission modes, caps with their refusal codes,
+showing the reason inside a room before removing people, 1 sequence and 1 restart token per room,
+exporting the old history before rebuilding, signing in as the door to every room (a broken credential,
+a signed-out one and no credential all answer `sign_in_required`), the nickname carried by the account,
+and the home page itself. The quick start and tutorial passages that promised "open 2 tabs and you will
+see each other" now say "2 different mailbox addresses".
+
+**1 item remains**: the forced conversion inside item 1 - "an existing verified account has to set a
+password the next time it signs in with a code" is not enforced, so an account that is verified but has
+no password still gets by on codes alone and the 3 account states still coexist. Until that is done,
+part of the account decision is still only written down.
 
 1. Accounts with passwords: the password is the everyday login, the one-time code retreats to
    activation and reset. An existing verified account has to set a password the next time it
