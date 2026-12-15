@@ -158,7 +158,9 @@ Creating a room, the public list, invitations, deactivating and reopening all ha
 To skip it and go straight to a room, put the query parameter on the address:
 `http://127.0.0.1:5173/?room=<handle>` (the same works on the protocol address,
 `ws://127.0.0.1:4000/ws?room=<handle>`); without it you get the system room, the lobby every signed-in
-account starts in.
+account starts in. If the account is not complete yet (a password or a name is still missing), that address
+does not drop you into a room that refuses you on the spot - the home page asks for the missing step first,
+then takes you into the room you were heading for.
 
 Opening a protocol address without signing in answers 1 `error` frame with `sign_in_required` and then
 closes with code 1008; a live credential whose account has no password answers `password_required`, and a

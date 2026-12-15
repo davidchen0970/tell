@@ -52,6 +52,30 @@ export function homeStage(facts: SessionFacts): HomeStage {
   return facts.nickname === null || facts.nickname.length === 0 ? 'naming' : 'rooms';
 }
 
+export function isAdmitted(facts: SessionFacts): facts is SessionFacts & { nickname: string } {
+  return homeStage(facts) === 'rooms';
+}
+
+export type PendingRoomPlan = 'none' | 'store' | 'release' | 'clear';
+
+export function pendingRoomPlan(input: {
+  loading: boolean;
+  admitted: boolean;
+  requested: string | null;
+  stored: string | null;
+}): PendingRoomPlan {
+  if (input.loading) {
+    return 'none';
+  }
+  if (!input.admitted) {
+    return input.requested === null ? 'none' : 'store';
+  }
+  if (input.stored === null) {
+    return 'none';
+  }
+  return input.requested === null ? 'release' : 'clear';
+}
+
 export function roomActions(room: RoomCard): RoomAction[] {
   if (!room.active) {
     return room.role === 'owner' ? ['reactivate', 'rename', 'invites'] : [];

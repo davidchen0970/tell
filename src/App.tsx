@@ -3,14 +3,17 @@ import { Chat } from './components/Chat';
 import { Home } from './components/Home';
 import { saveNickname } from './lib/account-api';
 import { useSession } from './hooks/useSession';
-import { handleFromSearch, roomUrl } from './lib/home';
+import { handleFromSearch, isAdmitted, pendingRoomPlan, roomUrl } from './lib/home';
 import { loadIdentity, newTempId, saveIdentity } from './lib/identity';
+
+const PENDING_ROOM_KEY = 'tell.pendingRoom';
 
 export default function App() {
   const [tempId] = useState(() => loadIdentity()?.tempId ?? newTempId());
   const [search, setSearch] = useState(() => window.location.search);
   const room = handleFromSearch(search);
   const session = useSession(room !== null);
+  const admitted = isAdmitted(session);
 
   useEffect(() => {
     saveIdentity({ tempId, name: session.nickname ?? '' });
@@ -29,31 +32,33 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const pending = sessionStorage.getItem('tell.pendingRoom');
-    if (pending === null || session.loading || !session.verified || session.nickname === null) {
-      return;
-    }
-    sessionStorage.removeItem('tell.pendingRoom');
-    enterRoom(pending);
-  }, [session.loading, session.verified, session.nickname, enterRoom]);
+    const stored = sessionStorage.getItem(PENDING_ROOM_KEY);
+    const plan = pendingRoomPlan({
+      loading: session.loading,
+      admitted,
+      requested: room,
+      stored,
+    });
 
-  useEffect(() => {
-    if (session.loading) {
+    if (plan === 'store' && room !== null) {
+      sessionStorage.setItem(PENDING_ROOM_KEY, room);
       return;
     }
-    if (room === null) {
+    if (plan === 'clear' && stored !== null) {
+      sessionStorage.removeItem(PENDING_ROOM_KEY);
       return;
     }
-    if (!session.verified || session.nickname === null) {
-      sessionStorage.setItem('tell.pendingRoom', room);
+    if (plan === 'release' && stored !== null) {
+      sessionStorage.removeItem(PENDING_ROOM_KEY);
+      enterRoom(stored);
     }
-  }, [room, session.loading, session.verified, session.nickname]);
+  }, [session.loading, admitted, room, enterRoom]);
 
   if (session.loading) {
     return <main className="flex h-full items-center justify-center bg-zinc-950 text-sm text-zinc-500">讀取中…</main>;
   }
 
-  if (room !== null && session.verified && session.passwordSet && session.nickname !== null) {
+  if (room !== null && admitted) {
     return (
       <Chat
         identity={{ tempId, name: session.nickname }}

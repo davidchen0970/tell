@@ -4,7 +4,7 @@ import type { RoomVisibility } from '../../shared/protocol';
 import { countChars, parseNickname, parseRoomName } from '../../shared/validate';
 import { useSession } from '../hooks/useSession';
 import { accountReasonLabel, saveNickname, setPassword } from '../lib/account-api';
-import { parseRoomLists, passwordDraftState, roomActions, roomLabel, roomUrl } from '../lib/home';
+import { homeStage, isAdmitted, parseRoomLists, passwordDraftState, roomActions, roomLabel, roomUrl } from '../lib/home';
 import { reasonLabel } from '../lib/rooms-api';
 import type { RoomCard } from '../lib/home';
 import { roomsApi } from '../lib/rooms-api';
@@ -182,15 +182,19 @@ export function Home() {
     });
   }, []);
 
+  const admitted = isAdmitted(session);
+
   useEffect(() => {
-    if (session.verified) {
+    if (admitted) {
       reload();
     }
-  }, [session.verified, session.nickname, reload]);
+  }, [admitted, reload]);
 
   if (session.loading) {
     return <p className="p-8 text-sm text-zinc-500">讀取中…</p>;
   }
+
+  const stage = homeStage(session);
 
   const checkedName = parseNickname(nameDraft);
   const checkedCreate = parseRoomName(createName);
@@ -213,13 +217,13 @@ export function Home() {
         </p>
       )}
 
-      {!session.verified ? (
+      {stage === 'signing-in' ? (
         <SignIn
           onSignedIn={() => {
             session.refresh();
           }}
         />
-      ) : !session.passwordSet ? (
+      ) : stage === 'setting-password' ? (
         <section className={cardClass}>
           <h2 className="text-lg font-semibold">設定密碼</h2>
           <p className="mt-1 text-sm text-zinc-400">
@@ -270,7 +274,7 @@ export function Home() {
             設定密碼並繼續
           </button>
         </section>
-      ) : session.nickname === null ? (
+      ) : stage === 'naming' ? (
         <section className={cardClass}>
           <h2 className="text-lg font-semibold">取 1 個名字</h2>
           <p className="mt-1 text-sm text-zinc-400">

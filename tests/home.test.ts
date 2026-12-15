@@ -5,8 +5,10 @@ import { PASSWORD_MIN_LENGTH } from '../shared/protocol';
 import {
   homeStage,
   handleFromSearch,
+  isAdmitted,
   parseRoomLists,
   passwordDraftState,
+  pendingRoomPlan,
   roomActions,
   roomLabel,
   roomUrl,
@@ -133,6 +135,57 @@ describe('the account step tells the person what went wrong in their language', 
 
   it('separates the account vocabulary from the room vocabulary', () => {
     assert.equal(accountReasonLabel('password_required'), '這個帳號還沒有密碼，先設定密碼才能使用');
+  });
+});
+
+describe('the admission rule the page asks before it shows a room', () => {
+  it('admits a complete account and refuses whichever step is missing', () => {
+    assert.equal(isAdmitted({ loading: false, verified: true, passwordSet: true, nickname: '小安' }), true);
+    assert.equal(isAdmitted({ loading: false, verified: true, passwordSet: false, nickname: '小安' }), false);
+    assert.equal(isAdmitted({ loading: false, verified: true, passwordSet: true, nickname: null }), false);
+    assert.equal(isAdmitted({ loading: false, verified: false, passwordSet: true, nickname: '小安' }), false);
+    assert.equal(isAdmitted({ loading: true, verified: true, passwordSet: true, nickname: '小安' }), false,
+      'a session that is still being read is not an admitted one');
+  });
+
+  it('is the stage machine read 1 way, not a 2nd copy of the same rule', () => {
+    for (const loading of [true, false]) {
+      for (const verified of [true, false]) {
+        for (const passwordSet of [true, false]) {
+          for (const nickname of [null, '小安']) {
+            const facts = { loading, verified, passwordSet, nickname };
+            assert.equal(isAdmitted(facts), homeStage(facts) === 'rooms',
+              `the gate and the stage disagreed for ${JSON.stringify(facts)}`);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('a room address asked for before the account is ready', () => {
+  it('does nothing while the session is still being read', () => {
+    assert.equal(pendingRoomPlan({ loading: true, admitted: false, requested: 'h1', stored: 'h1' }), 'none');
+  });
+
+  it('keeps the room while the account is incomplete, and only while there is 1 to keep', () => {
+    assert.equal(pendingRoomPlan({ loading: false, admitted: false, requested: 'h1', stored: null }), 'store');
+    assert.equal(pendingRoomPlan({ loading: false, admitted: false, requested: 'h2', stored: 'h1' }), 'store',
+      'the last link a person clicked is the room they want');
+    assert.equal(pendingRoomPlan({ loading: false, admitted: false, requested: null, stored: 'h1' }), 'none',
+      'nobody is on the way somewhere, so a half finished account must not move the page');
+  });
+
+  it('releases a kept room only to a complete account', () => {
+    assert.equal(pendingRoomPlan({ loading: false, admitted: true, requested: null, stored: 'h1' }), 'release');
+    assert.equal(pendingRoomPlan({ loading: false, admitted: false, requested: null, stored: 'h1' }), 'none',
+      'this redirect used to fire on a name alone and land the person in front of a refusal');
+  });
+
+  it('forgets a kept room once the address bar already answers it', () => {
+    assert.equal(pendingRoomPlan({ loading: false, admitted: true, requested: 'h1', stored: 'h1' }), 'clear',
+      'a kept room nobody releases fires on the next visit to the first page');
+    assert.equal(pendingRoomPlan({ loading: false, admitted: true, requested: null, stored: null }), 'none');
   });
 });
 
