@@ -134,9 +134,13 @@ days.
 | `GET /verify/session` | none | `200 {"verified": true, "passwordSet": bool, "role": "member" \| "admin", "nickname": string \| null}` with a live credential; `200 {"verified": false}` with none or an expired one |
 | `DELETE /verify/session` | none | always `204`, and the cookie expires; asking without a credential gives the same answer |
 
-`POST /verify/confirm` adds 1 `Set-Cookie` on success and 1 more field, `passwordRequired`: it is the
-only thing the interface uses to decide whether the next step is "set a password", because an account
-without one cannot enter any room (see "Room endpoints (HTTP)"). These 3 endpoints share the origin
+`POST /verify/confirm` adds 1 `Set-Cookie` on success and 1 more field, `passwordRequired`: it says "the
+credential you just got cannot enter any room yet", so any client knows what to fill in next. This
+project's interface does **not** read it: every stage of the page comes from the single
+`GET /verify/session` query, and `passwordRequired` has no reader in the client. That is deliberate - with
+2 places to decide the same thing, 1 of them will eventually be the stale one - and what it costs is 1 extra
+session read after a successful confirmation. The rule behind the field does not change: an account
+without a password cannot enter any room (see "Room endpoints (HTTP)"). These 3 endpoints share the origin
 allowlist and method checks of the verification endpoints; the rules are in the previous section.
 
 The credential is stored hashed too: what goes out is 32 random bytes, what lands in the
@@ -194,8 +198,12 @@ it is stable, so reloading the page does not shuffle the rows. `current` is true
 credential that is asking: the same account asking from another browser sees the same handles with a
 different `current`. Handles are scoped by account - somebody else's handle revokes nothing of
 yours and answers `{"revoked": false}`. Revoking the credential in hand is allowed, and the answer
-says `current: true` so the page can stop pretending it is signed in instead of waiting for the next
-request to fail.
+answers `{"revoked": false}`, and the interface reports that sentence rather than looking like a dead
+button. Revoking the credential in hand is allowed at the endpoint, and the answer uses `current: true` to
+say that the row asking is the row being revoked - but the list does **not** offer that action, and the row
+simply reads "this one". Dropping the credential you are holding is what signing out does, because signing
+out revokes it and expires the cookie in the same step: revoking alone would leave a cookie that is
+guaranteed to fail, and the page would only learn it had been signed out on the next request.
 
 ## Room endpoints (HTTP)
 
@@ -458,7 +466,7 @@ to be reclaimed are the server's own.
   announcements and the health endpoint contain no address.
 * **Nothing is sent for real in development**: the development mailer writes the code to
   stdout and labels every such line as development output. A real transport is not wired
-  yet; see section 3 of [ROADMAP](ROADMAP.en.md).
+  yet; see section 4 of [ROADMAP](ROADMAP.en.md).
 
 ## Limits
 

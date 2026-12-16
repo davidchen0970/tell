@@ -501,9 +501,11 @@ the same credential), and it needs no new column (the hash is already stored).
 
 2 decisions come with it. Handle comparison is **scoped by account**, so another account's handle
 revokes nothing of yours and answers `{"revoked": false}` rather than an error - which also removes
-the last reason to probe for handles. And revoking the credential in hand is allowed, with the
-answer carrying `current: true` so the page can report being signed out immediately instead of
-keeping a screen that pretends to be online.
+the last reason to probe for handles, and the interface shows that sentence. And revoking the credential
+in hand is allowed at the endpoint, with the answer carrying `current: true` to say the row asking is the
+row being revoked - but the **list does not offer that action**, because signing out already does the same
+thing and does it more completely, clearing the cookie along with it. Leaving a cookie that is guaranteed to
+fail for the page to run into is not the path taken here.
 
 ### The 4 non-leaking choices inside password login
 
@@ -605,7 +607,7 @@ decided against it" look the same in the code; only writing them down tells them
 | Name suffixes consider only the members online right now | 2 people with the same name, one leaves and the other reloads | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration |
 | A verified account does not own its name | It re-enters the room and its name happens to be taken | Owning a name needs a "rename" action to lean on, otherwise an account that grabs a name is stuck forever; neither the interface nor the flow exists, so it is not half-built here |
 | A new verification does not invalidate credentials on other devices | A mailbox is briefly in someone else's hands and then taken back | Turning a new verification into a kick-everyone-out event pretends it is a password reset. Changing a password and an administrator reset do revoke the other credentials, but the "which devices do I have" list with its controls is still an unfinished feature rather than 1 flag |
-| Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header, and when it does not the connection is refused with `sign_in_required` exactly like a missing credential, with no extra error. There is no real browser here to test that half; the end-to-end suite can only prove the server side is correct |
+| Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header, and when it does not the connection is refused with `sign_in_required` exactly like a missing credential, with no extra error. The browser lane now drives that half on Chromium, Firefox and WebKit instead of leaving it to the end-to-end suite's hand-written header, so an engine that decides differently shows up as 1 red row rather than as an unknown |
 | The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |
 | Chinese still reaches the CI log | An end-to-end failure prints the server's own log, or an assertion diff carries Chinese data | That is product output and test data; translating it would mean changing the wording a user sees. Converging it needs bilingual product text first |
 | History is retained only for the most recent 200 messages | The conversation outgrows the ring buffer | Keeping the retention bounded is what avoids designing a second pagination protocol |

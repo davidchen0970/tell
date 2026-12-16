@@ -4,7 +4,7 @@
  "對應": {
   "docs/STATUS.en.md": {
    "來源": "docs/STATUS.md",
-   "指紋": "28bdd053f54fc581"
+   "指紋": "5f49d7416333508f"
   },
   "README.en.md": {
    "來源": "README.md",
@@ -12,19 +12,19 @@
   },
   "docs/PROTOCOL.en.md": {
    "來源": "docs/PROTOCOL.md",
-   "指紋": "691222967fad9df4"
+   "指紋": "4eba6a4a7f1b5597"
   },
   "docs/DECISIONS.en.md": {
    "來源": "docs/DECISIONS.md",
-   "指紋": "8d31c1d0b0eddb2c"
+   "指紋": "56c565106226b22a"
   },
   "docs/ROADMAP.en.md": {
    "來源": "docs/ROADMAP.md",
-   "指紋": "c9b227832ad186e6"
+   "指紋": "55df7f9a5a8ccc2b"
   },
   "docs/TUTORIAL.en.md": {
    "來源": "docs/TUTORIAL.md",
-   "指紋": "95a9515a749e21a2"
+   "指紋": "34c593a8e76a5d76"
   }
  }
 }

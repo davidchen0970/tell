@@ -68,7 +68,7 @@ JSON - that path belongs to the client development server and nothing is broken.
 
 `Ctrl-C` once is enough: the runner that starts both tears the other one down when either
 receives the signal. The real-time server tells every client before it closes, so the browser
-shows "server closing" instead of a silent drop.
+shows "the server is about to close" instead of a silent drop.
 
 ## 2. The 3 things that block a start
 
@@ -133,6 +133,13 @@ untouched. The suffix exists because a name is only for display - rejecting it w
 person out of the room entirely. The 2nd tab of the same account never reaches this rule: it is the
 same member.
 
+### Renaming from inside the room
+
+"Rename" sits at the top right of the room page and only brings up a field once it is pressed - it is
+not a button that writes on click. The name belongs to the account, so confirming it does 2 things at
+once: this page's heading changes, and the presence list in everybody else's room follows, without
+anybody reloading. "Cancel" or Escape puts it away and writes nothing back to the server.
+
 ### Joins and leaves go to everybody else
 
 You never see your own join announcement, but the others do; closing 1 tab shows the others
@@ -143,9 +150,11 @@ departure.
 ### Restarting the server does not wipe the history of the same room
 
 History and sequence numbers live in SQLite, and they are **1 set per room**: every room owns its
-sequence and its own restart token. After a server restart, reloading the browser should replay only
-what you missed rather than repainting everything, and `historySize` in `/health` does not return to
-zero. To see the difference from a clean slate, `rm -f server/data/tell.db` and restart - that file
+sequence and its own restart token. After a server restart, reloading the browser receives **all** of the
+history again: a reload is a brand new connection, it carries no cursor, and there is nothing to replay
+from. Replaying only the gap is what a reconnect inside the same page does - that connection knows how far
+it has read and asks for the difference. The 2 have 1 thing in common: `historySize` in `/health` does not
+return to zero. To see the difference from a clean slate, `rm -f server/data/tell.db` and restart - that file
 is development data and is always safe to drop.
 
 The 1st start on the new format adds 2 lines to the log: the history table was rebuilt as 1 sequence
@@ -169,7 +178,8 @@ end-to-end suite walks all 3 paths instead of leaving them inferred.
 
 ## 4. Walking through account verification by hand
 
-The "not verified" block at the top of the page is the verification control, and everyday use
+The button at the top of the page reads "not signed in" until there is a credential, and that button is
+the verification control; everyday use
 means clicking it. This section is for 3 occasions: wanting to see what the endpoints actually do,
 writing automation, and telling an interface fault apart from an endpoint fault when the page
 misbehaves. The steps below exercise the 4 endpoints, the life of a verification code, the rate
@@ -304,7 +314,7 @@ is how "you left 1 service down" gets read as a red light.
 | Symptom | Check first | Most of the time it means |
 | :--- | :--- | :--- |
 | The page stays on "connecting" | does `curl -s http://127.0.0.1:4000/health` answer | the server is not up, or it bound an address the proxy is not aiming at |
-| The home page says the answer was not room data | `curl -si http://127.0.0.1:5173/rooms \| head -1` and read content-type | that path is not forwarded by the development proxy, so the browser got the client HTML back - not unreachable, just unwired |
+| The home page says the answer was not room data, and names the proxy as the usual cause | `curl -si http://127.0.0.1:5173/rooms \| head -1` and read content-type | that path is not forwarded by the development proxy, so the browser got the client HTML back - not unreachable, just unwired |
 | The home page says it cannot reach the server | `curl -s http://127.0.0.1:4000/health` | the real-time server really is not running |
 | A refused-origin line appears in the server output | is that origin in the allowlist in the startup banner | the page was loaded from an address the list does not name, so the connection is refused at the handshake |
 | `EADDRINUSE` | `ss -ltnp \| grep 4000` | a server is already running; stop it or move port |

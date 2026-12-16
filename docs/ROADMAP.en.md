@@ -2,8 +2,9 @@
 
 <!-- Derived work: docs/ROADMAP.md is the authoritative version. -->
 
-This file holds 2 things: the acceptance checks that only a person can do, and the
-protocol questions that 2 features have to settle before any code is written.
+This file holds 3 things: the defects that have been found and not yet fixed, the acceptance checks
+that only a person can do, and the protocol questions that 2 features have to settle before any code
+is written.
 
 The items already decided against, with their reasons, are in
 [DECISIONS section 4](DECISIONS.en.md); the limitations kept on purpose are in
@@ -133,14 +134,39 @@ on purpose. 3 pieces of work remain:
    verification block at the top of the page, and `verified` is visible. What accounts will grow in
    that same place are the 3 groups of fields for signing in, registering and setting a password -
    not a 2nd entry point beside it.
-2. Name ownership: a verified account does not own its name, because the "rename" action does
-   not exist yet, and half-building it would strand an account that grabbed a name forever.
-3. Revocation: there is only "sign out of this 1 credential", not "show me my devices".
+2. Name ownership: a verified account does not own its name. The "rename" action now exists on the
+   room page, so what is missing is no longer an entry point but ownership itself: an account whose
+   name was taken can only get out by renaming itself, and nothing in the system records who that
+   name belongs to.
+3. Revocation: the list shows which credentials the account has (a handle, when it was made, how many
+   days are left, and which row is the one in hand), and any of them except the one in hand can be
+   revoked. What is missing is "which machine is this row", because the protocol never recorded that.
 
 The trade-offs for items 2 and 3 sit in the known-limitations table of DECISIONS; read those
 2 rows before touching either.
 
-## 3. Maintenance loose ends
+## 3. Defects found and not yet fixed
+
+Both of these came out of the browser lane rather than from speculation, and each says how far the
+cause has already been narrowed, so the next person does not start over.
+
+* **A message that was stored and receipted can be sent a 2nd time after the server restarts**, leaving
+  the same sentence twice in the room and twice in the store (1 `clientMsgId`, 2 sequence numbers). What
+  is already ruled out: tests at the state-machine layer prove that an acknowledged message is not sent
+  again once its receipt has landed, so the machine itself is not the culprit - it is the layer around it handing out the same thing
+  once more after the reconnect. What is not known: why it only shows up when several pages and several
+  files run together. Until that is settled, the restart case **deliberately does not assert that this
+  sentence appears once**; it asserts that it does not disappear, because a permanently red line here
+  would hide every other failure.
+* **Restarting renumbers members, and old messages change owner with them.** A member id is a short token
+  taken per process, and the history stores that token: after a restart whoever joins first gets `m1`, so
+  something somebody else said earlier starts rendering as "me" (and moves to the other side of the
+  screen), while your own earlier message starts looking like a stranger's. That is not a cosmetic
+  problem - the history records an identity that does not survive a restart. Fixing it means a protocol
+  change (the history would have to store a durable sender reference), which is why it is listed here
+  rather than patched on the way past.
+
+## 4. Maintenance loose ends
 
 Ordered by "leaving this out makes the 2 sections above harder":
 

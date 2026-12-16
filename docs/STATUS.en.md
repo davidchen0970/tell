@@ -15,11 +15,11 @@ hand-copied number cannot update itself after the next change, and
 
 | Item | Value |
 | :--- | :--- |
-| Unit tests | 372 cases, 69 suites, 0 failed |
+| Unit tests | 375 cases, 70 suites, 0 failed |
 | End-to-end tests | 74 cases, 15 suites, 0 failed |
-| Browser tests | 9 cases, 3 engines, 2 files |
-| Product code | 6903 lines |
-| Test code | 7508 lines |
+| Browser tests | 14 cases, 3 engines, 3 files |
+| Product code | 7017 lines |
+| Test code | 7898 lines |
 | Production dependencies | 3 packages |
 | Development dependencies | 12 packages |
 | Minimum Node version | 24.0.0 |
@@ -71,10 +71,5 @@ it. CI runs it as its own job, and inside that job it is a required check rather
 - No tags and no change log: the version is still 0.0.0 and no tag exists.
 - No branch protection: the checks run in CI, but nothing yet says "red means
   it cannot be merged".
-- No renaming from the room page: the button is on screen, but it brings up no field to type
-  into, and pressing it writes the current name back unchanged; a name is still only set in the
-  naming step on the home page.
-- No notice when revoking the credential in hand: the sentence saying it was signed out is
-  written, then overwritten by the next update in the same place, so nobody can read it.
 - No rooms: the 2 protocol questions that had to be taken first are settled, what is left is the
   implementation and 1 data migration, see section 2 of [ROADMAP](ROADMAP.en.md).
