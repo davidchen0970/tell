@@ -6,6 +6,7 @@ const AUTH_REASON_LABEL: Record<string, string> = {
   invalid_request: '填寫的內容不合格式',
   forbidden: '這個動作需要有效的憑證',
   password_required: '這個帳號還沒有密碼，先設定密碼才能使用',
+  name_taken: '這個名字已經登記在別的帳號上，換 1 個再用',
   network: '連不到伺服端，確認它是否在跑',
 };
 

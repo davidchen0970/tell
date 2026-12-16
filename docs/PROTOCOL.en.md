@@ -189,7 +189,7 @@ Every action that changes a credential writes an audit row naming who did what t
 `password_set`, `password_changed`, `password_reset` performed by an administrator, and `grant_admin`.
 
 | `GET /account/sessions` | none, needs a credential | `200 {"sessions": [{"handle": "...", "createdAt": n, "expiresAt": n, "current": bool}]}`; `403 forbidden` without one |
-| `POST /account/nickname` | `{"name": "..."}`, needs a credential | success `200 {"nickname": "the name as stored"}`; `400 invalid_request` (over 24 code points, only whitespace, or only invisible marks); `403 forbidden` without a credential |
+| `POST /account/nickname` | `{"name": "..."}`, needs a credential | success `200 {"nickname": "the name as stored"}`; `400 invalid_request` (over 24 code points, only whitespace, or only invisible marks); `403 forbidden` without a credential; `409 name_taken` (the name is registered to another account) |
 | `POST /account/sessions/revoke` | `{"handle": "..."}`, needs a credential | `200 {"revoked": bool, "current": bool}`; `400 invalid_request` when the handle is not shaped like 1 |
 
 What the list shows is a **handle**: the first 10 hexadecimal characters of the stored credential
@@ -402,6 +402,15 @@ A rename takes effect on the **next connection**: existing connections of the sa
 kicked out, but the next time any of them enters a room it brings the new name, and the presence list is
 updated and resent whole. Keeping the name at the connection layer was the original design, and what
 it produced was 1 person appearing under 2 names in the same room after switching browsers.
+
+**A name is registered, not claimed.** 1 name belongs to 1 account at a time, so renaming is
+1 registration rather than 1 declaration: saving the name the account already carries counts as no change,
+and a name still registered to another account is refused with `409 name_taken`, a refusal that changes
+nothing on either side. Names are compared ignoring letter case, and whitespace and invisible marks are
+folded before this step, so "Xiao Ming " and "Xiao Ming" are the same name while "Xiao Ming" and
+"Xiao Ming with a space inside" are 2. A room no longer sees 2 accounts sharing 1 name; what is left for
+the suffix path are the 2 cases that can still reach it - an account with no nickname yet (the fallback the
+protocol keeps) and a database that already held duplicates before this rule existed.
 
 A connection that asks the HTTP endpoints with an expired or unrecognised credential gets exactly the
 answer an absent credential gets, with no extra error; using that same credential to open a room

@@ -387,7 +387,33 @@ describe('end-to-end: the nickname belongs to the account', () => {
 
     const refused = await me.send('POST', ACCOUNT_NICKNAME_PATH, { name: '名'.repeat(25) });
     assert.equal(refused.status, 400);
-    assert.equal(bodyOf(session).nickname, '老張', 'a refused rename changed nothing');
+    const afterRefusal = await me.send('GET', VERIFY_SESSION_PATH);
+    assert.equal(bodyOf(afterRefusal).nickname, '老張', 'a refused rename changed nothing');
+  });
+
+  it('refuses to give a 2nd account a name the 1st has already registered', async () => {
+    const first = await signedIn(person('nameFirst'));
+    const second = await signedIn(person('nameSecond'));
+
+    assert.deepEqual(
+      (await first.send('POST', ACCOUNT_NICKNAME_PATH, { name: 'OnlyOne' })).body,
+      { nickname: 'OnlyOne' },
+    );
+
+    const clash = await second.send('POST', ACCOUNT_NICKNAME_PATH, { name: 'OnlyOne' });
+    assert.equal(clash.status, 409, 'the answer says the name belongs to somebody else');
+    assert.equal(bodyOf(clash).reason, 'name_taken');
+
+    // 大小寫不同也是同 1 個名字，否則登記制還是會退化成比誰先打對字母。
+    const letters = await second.send('POST', ACCOUNT_NICKNAME_PATH, { name: 'onlyone' });
+    assert.equal(letters.status, 409, 'a case variant of a registered name is the same name');
+
+    const stillUnnamed = await second.send('GET', VERIFY_SESSION_PATH);
+    assert.equal(bodyOf(stillUnnamed).nickname, null, 'the refused account is still unnamed, not renamed');
+
+    // 放棄名字之後那個名字才會開放，所以拒絕不是永久性判決。
+    assert.equal((await first.send('POST', ACCOUNT_NICKNAME_PATH, { name: '換人了' })).status, 200);
+    assert.equal((await second.send('POST', ACCOUNT_NICKNAME_PATH, { name: 'OnlyOne' })).status, 200);
   });
 
   it('shows the account name in the room even when the connection asks for another one', async () => {

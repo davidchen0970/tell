@@ -19,7 +19,7 @@ export function Chat({
 }: {
   identity: StoredIdentity;
   room: string;
-  onRename: (name: string) => void;
+  onRename: (name: string) => Promise<string | null>;
 }) {
   const [sessionGeneration, setSessionGeneration] = useState(0);
   const { snapshot, sendText } = useChatSocket(
@@ -31,6 +31,7 @@ export function Chat({
   const [panelOpen, setPanelOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const [renameNotice, setRenameNotice] = useState<string | null>(null);
   const onSessionChanged = useCallback(() => setSessionGeneration((current) => current + 1), []);
   const listRef = useRef<HTMLUListElement>(null);
   const pinnedRef = useRef(true);
@@ -92,8 +93,15 @@ export function Chat({
               if (!nameReady) {
                 return;
               }
-              setRenaming(false);
-              onRename(normalizeText(nameDraft));
+              void onRename(normalizeText(nameDraft)).then((failure) => {
+                // 名字是登記制的：被拒絕時表單要留在原處讓人就地改，而不是關掉之後讓人以為已經改好了。
+                if (failure === null) {
+                  setRenaming(false);
+                  setRenameNotice(null);
+                  return;
+                }
+                setRenameNotice(failure);
+              });
             }}
             className="ml-auto flex items-center gap-2"
           >
@@ -136,6 +144,7 @@ export function Chat({
             type="button"
             onClick={() => {
               setNameDraft(identity.name);
+              setRenameNotice(null);
               setRenaming(true);
             }}
             className="ml-auto rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-zinc-800"
@@ -150,6 +159,15 @@ export function Chat({
           回到首頁
         </a>
       </header>
+
+      {renameNotice !== null && (
+        <p
+          role="alert"
+          className="border-b border-zinc-800 bg-zinc-900 px-4 py-2 text-xs text-amber-300"
+        >
+          {renameNotice}
+        </p>
+      )}
 
       <AccountPanel
         open={panelOpen}

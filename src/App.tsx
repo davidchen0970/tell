@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Chat } from './components/Chat';
 import { Home } from './components/Home';
 import { PageShell } from './components/PageShell';
-import { saveNickname } from './lib/account-api';
+import { accountReasonLabel, saveNickname } from './lib/account-api';
 import { SessionProvider, useSession } from './hooks/useSession';
 import { handleFromSearch, isAdmitted, pendingRoomPlan, roomUrl } from './lib/home';
 import { loadIdentity, newTempId, saveIdentity } from './lib/identity';
@@ -76,8 +76,14 @@ function Page() {
       <Chat
         identity={{ tempId, name: session.nickname }}
         room={room}
-        onRename={(name) => {
-          void saveNickname(name).then(() => session.refresh());
+        onRename={async (name) => {
+          const done = await saveNickname(name);
+          if (!done.ok) {
+            // 改名會被拒了，所以「點了沒反應」要有解釋：被別人登記走的名字不會悄悄生效。
+            return accountReasonLabel(done.reason);
+          }
+          session.refresh();
+          return null;
         }}
       />
     );

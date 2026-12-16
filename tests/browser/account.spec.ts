@@ -16,6 +16,9 @@ test.beforeAll(async () => {
       // that renames one must not be able to change what another case reads.
       { role: 'renamer' },
       { role: 'witness' },
+      // 2 people for the name registration: 1 holds a name, the other tries to register the same 1.
+      { role: 'claimer' },
+      { role: 'claimrival' },
       { role: 'member' },
       { role: 'joiner' },
       { role: 'host' },
@@ -56,6 +59,34 @@ async function openPanel(page: Page): Promise<void> {
 function joinCard(page: Page): Locator {
   return page.locator('section').filter({ has: page.getByRole('heading', { name: '用識別符進入' }) });
 }
+
+test('a name another account holds is refused in the room, out loud', async ({ browser }) => {
+  const holder = person(stack, 'claimer');
+  const rival = person(stack, 'claimrival');
+  const handle = await createRoom(holder, journeyRoomName('名稱登記'), 'public');
+
+  const holderPage = await enterRoom(browser, handle, holder);
+  const rivalPage = await enterRoom(browser, handle, rival);
+  await expect(presence(rivalPage)).toContainText('在場 2 人');
+
+  await rivalPage.getByRole('button', { name: '改名' }).click();
+  const field = rivalPage.getByLabel('新的名字');
+  await expect(field).toHaveValue(rival.nickname);
+  await field.fill(holder.nickname);
+  await rivalPage.getByRole('button', { name: '確認' }).click();
+
+  // Before ownership existed this click answered 200 for everybody, so "the name is somebody else's"
+  // could not be told from "the name was saved". The notice is the only thing that separates them now.
+  await expect(rivalPage.getByRole('alert')).toContainText('已經登記');
+
+  // And the refusal changes nothing: the draft stays where it can be fixed, the room still shows the
+  // person as their own account, and the holder is untouched.
+  await expect(field).toHaveValue(holder.nickname);
+  await expect(rivalPage.locator('header').getByText(rival.nickname)).toBeVisible();
+  await expect(presence(holderPage)).toContainText(rival.nickname);
+  await expect(presence(holderPage)).toContainText(holder.nickname);
+  await expect(presence(holderPage)).toContainText('在場 2 人');
+});
 
 test('the name in a room can be changed from the room page, and the roster follows', async ({ browser }) => {
   const alice = person(stack, 'renamer');

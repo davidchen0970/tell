@@ -252,7 +252,12 @@ export function isSameEpoch(a: EntryId, b: EntryId): boolean {
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 512;
 
-export type AuthFailure = 'weak_password' | 'invalid_credentials' | 'password_required' | 'forbidden';
+export type AuthFailure =
+  | 'weak_password'
+  | 'invalid_credentials'
+  | 'password_required'
+  | 'forbidden'
+  | 'name_taken';
 
 export type AccountRole = 'member' | 'admin';
 

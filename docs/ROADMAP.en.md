@@ -128,16 +128,18 @@ The credential and the room semantics are done: passing verification issues 1 ht
 several connections from one account count as 1 member in the room, and the presence list
 carries 1 `verified` field. Of the 3 decisions that took "there is no trusted identity" as their
 premise, items 1 and 2 have been rewritten accordingly in DECISIONS and item 3 is kept as it was
-on purpose. 3 pieces of work remain:
+on purpose. 3 pieces of work remain, and the 2nd has since been done:
 
 1. The entry point exists: requesting a code, entering it and signing out are all done from the
    verification block at the top of the page, and `verified` is visible. What accounts will grow in
    that same place are the 3 groups of fields for signing in, registering and setting a password -
    not a 2nd entry point beside it.
-2. Name ownership: a verified account does not own its name. The "rename" action now exists on the
-   room page, so what is missing is no longer an entry point but ownership itself: an account whose
-   name was taken can only get out by renaming itself, and nothing in the system records who that
-   name belongs to.
+2. ~~Name ownership: a verified account does not own its name.~~ **Done**: a name is now registered, and
+   1 name belongs to 1 account at a time. Renaming is a write that can refuse (`409 name_taken`) and the room
+   page says so instead of looking like it worked. The trade-offs (no unique index, no reclaiming or
+   transfer) are in the DECISIONS entry "Ownership of a name is registered at the account layer", which also
+   replaces the known-limitation row that used to describe this as missing.
+
 3. Revocation: the list shows which credentials the account has (a handle, when it was made, how many
    days are left, and which row is the one in hand), and any of them except the one in hand can be
    revoked. What is missing is "which machine is this row", because the protocol never recorded that.

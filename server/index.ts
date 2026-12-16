@@ -329,7 +329,17 @@ async function handleAccount(
       sendJson(res, 400, { verified: false, reason: parsed.reason });
       return true;
     }
-    accounts.setNickname(record.address, parsed.value.name);
+    const outcome = accounts.setNickname(record.address, parsed.value.name);
+    if (outcome === 'taken') {
+      // 名字是登記制：被別的帳號拿走時要老實回 409。改動之前這裡對任何人都回 200，於是「改名成功」
+      // 和「你的名字被別人覆蓋了」在畫面上是同 1 件事。
+      sendJson(res, 409, { verified: true, reason: 'name_taken' });
+      return true;
+    }
+    if (outcome === 'missing') {
+      sendJson(res, 403, { verified: false, reason: 'forbidden' });
+      return true;
+    }
     sendJson(res, 200, { nickname: parsed.value.name });
     return true;
   }

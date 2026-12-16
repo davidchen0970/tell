@@ -38,6 +38,12 @@ export type LoginOutcome =
 
 export type SetPasswordOutcome = { ok: true } | { ok: false; reason: AuthFailure };
 
+/**
+ * 改名登記的 3 種結果。`taken` 是這條改動的重點：名字的所從屬從「房間裡誰先用到就算誰的」改成
+ * 「帳號登記了才算誰的」，所以同一個名字不可能同時寫在 2 個帳號上。
+ */
+export type NicknameOutcome = 'saved' | 'taken' | 'missing';
+
 export interface Accounts {
   request(address: string, sourceId: string): RequestOutcome;
   confirm(address: string, code: string): ConfirmOutcome;
@@ -47,7 +53,7 @@ export interface Accounts {
   matchesPassword(address: string, password: string): Promise<boolean>;
   setPassword(address: string, password: string): Promise<SetPasswordOutcome>;
   clearPassword(address: string): boolean;
-  setNickname(address: string, name: string): boolean;
+  setNickname(address: string, name: string): NicknameOutcome;
   isAdministrator(address: string): boolean;
   recordAdminAction(actor: string, action: string, target: string): void;
 }
@@ -145,6 +151,14 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
     'select verified_at, password_hash, role, display_name from account where address = ?',
   );
   const updateNickname = db.prepare('update account set display_name = ? where address = ?');
+  // 1 個名字同時只屬於 1 個帳號，所以登記前要問過：比對忽略大小寫（`lower` 只對 ASCII 有意義，
+  // 中文名字本來就是逐字比對）。空白與隱形字元在到這裡之前已由 parseNickname 收攏，
+  // 「小明 」與「小明」不會是 2 個名字。
+  const holderOfNickname = db.prepare(`select address from account
+                                        where address <> ?
+                                          and display_name is not null
+                                          and lower(display_name) = lower(?)
+                                        limit 1`);
   const writePassword = db.prepare('update account set password_hash = ? where address = ?');
   const dropPassword = db.prepare('update account set password_hash = null where address = ?');
   const promoteAdmin = db.prepare(`update account set role = ? where address = ?`);
@@ -324,7 +338,22 @@ export function openAccounts(db: DatabaseSync, options: AccountOptions): Account
     },
 
     setNickname(address, name) {
-      return Number(updateNickname.run(name, address).changes) > 0;
+      const row = readRow(address);
+      if (row === undefined) {
+        return 'missing';
+      }
+      if (row.display_name === name) {
+        // 存的內容跟已經存的一模 1 樣：這沒有要向任何人申請的東西，也不能被講成「搶名字失敗」。
+        return 'saved';
+      }
+      // 檢查與寫入之間沒有 await，同 1 個處理序裡不會插進另 1 個改名請求，所以「先問再寫」在這台
+      // 伺服端是原子的。真正會打破它的是 2 個處理序共用同 1 個資料庫檔案，而那個情境本來就不支援；
+      // 要支援時補的是 1 張唯一索引，而不是在這裡加鎖。
+      if (holderOfNickname.get(address, name) !== undefined) {
+        return 'taken';
+      }
+      updateNickname.run(name, address);
+      return 'saved';
     },
 
     clearPassword(address) {

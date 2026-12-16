@@ -193,6 +193,36 @@ reliably. But a stable account id in the presence list lets anyone watching it f
 link one person's connections under different names. Mailbox verification buys "this address
 belongs to this person", not "everyone may track this person", so the presence list keeps 1
 boolean with no identifying power.
+### Ownership of a name is registered at the account layer, not in the room
+
+The name used to be a thing of the room: whoever arrived first kept the plain name and everyone after them got a
+suffix. What that measured into is "a verified account does not own its name" - an account holds 1 name, and the room
+shows it with a ` (2)` suffix on the end because somebody else happened to be inside first. The room layer cannot
+solve it, because the presence list covers only the people in the room right now: once somebody leaves, their name is
+free, and anybody still online can pick it up the next time they walk in.
+
+So the registration lives on the account: `account.display_name` is the record, renaming is a write that
+can refuse (`409 name_taken`), and the room only reads the result. 3 trade-offs are worth stating:
+
+1. **No unique index.** A database written before this rule may already hold 2 accounts with the same name,
+   and `create unique index` would fail at startup - 1 old row would then keep the whole service from
+   starting. What is done instead is asking before writing; nothing is awaited between the check and the
+   write, so no other rename can slip inside 1 process. The index is what to add if 2 processes ever have
+   to share 1 database file.
+2. **No reclaiming and no transfer.** The rule is that the name belongs to whoever holds the registration,
+   and there is no appeal path - that would need an administrator who intervenes, and that flow is not
+   built. The refused side can always pick another name and is never stuck. 2 accounts that already share
+   a name keep it as it is (the room still adds a suffix); the only difference is that once 1 of them moves
+   away, it cannot move back.
+3. **Re-saving your own name is not stealing it from yourself.** This looks redundant until the legacy
+   database case: when the row already carries that value it counts as no change, otherwise the screen
+   would say "this name already belongs to somebody else" and that somebody else would be the same account.
+
+The matching obligation on the screen is that a refusal has to be said out loud. Before registration
+existed this request answered 200 for everybody, so "it worked" and "your name was overwritten by somebody
+else" were the same sight; the room page now shows the refusal and leaves the field where it is so the
+person can fix it in place.
+
 ### History keeps a server-side reference and resolves it per reader
 
 The `m1`, `m2` on the presence list are minted by the process and renumbered after a restart. Letting history
@@ -635,8 +665,8 @@ decided against it" look the same in the code; only writing them down tells them
 | Limitation | Trigger condition | Trade-off that accepts it |
 | :--- | :--- | :--- |
 | A very small number of messages may be duplicated after reconnecting | Disconnecting after sending, before the acknowledgement arrives | Duplicates are preferred over silently losing anything; resending costs nothing, de-duplication needs extra state. The value of this row is that it gets mistaken for a bug: the usual fix is to stop resending altogether, and that is the worse behaviour |
-| Name suffixes consider only the members online right now | 2 people with the same name, one leaves and the other reloads | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration |
-| A verified account does not own its name | It re-enters the room and its name happens to be taken | Owning a name needs a "rename" action to lean on, otherwise an account that grabs a name is stuck forever; neither the interface nor the flow exists, so it is not half-built here |
+| Name suffixes consider only the members online right now | What still reaches this path is 2 cases: an account with no nickname yet, and a database that already held duplicates before registration existed | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration; accounts that do have a name no longer collide |
+| A name that was registered elsewhere cannot be appealed for | 2 accounts want 1 name, or a name was already stored by another account before registration existed | The rule is that the name belongs to whoever holds the registration, and moving it needs an administrator who intervenes - that flow is not built. The refused side can always pick another name and is never stuck, and a room never shows 2 accounts under 1 name |
 | A new verification does not invalidate credentials on other devices | A mailbox is briefly in someone else's hands and then taken back | Turning a new verification into a kick-everyone-out event pretends it is a password reset. Changing a password and an administrator reset do revoke the other credentials, but the "which devices do I have" list with its controls is still an unfinished feature rather than 1 flag |
 | Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header, and when it does not the connection is refused with `sign_in_required` exactly like a missing credential, with no extra error. The browser lane now drives that half on Chromium, Firefox and WebKit instead of leaving it to the end-to-end suite's hand-written header, so an engine that decides differently shows up as 1 red row rather than as an unknown |
 | The server does no HTML escaping | If the client starts rendering with `innerHTML` | Doing it on both ends turns typing `&` into seeing `&amp;`. Keeping React text nodes is enough; change the rendering method and this has to be added back |

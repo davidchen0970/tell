@@ -66,7 +66,7 @@ export async function seedWorld(dbPath: string, wishes: PersonWish[]): Promise<R
     }
 
     const nickname = browserNickname(wish.role);
-    if (!accounts.setNickname(address, nickname)) {
+    if (accounts.setNickname(address, nickname) !== 'saved') {
       throw new Error(`the seeded person ${wish.role} could not be given the nickname ${nickname}`);
     }
     if (wish.administrator === true && !accounts.isAdministrator(address)) {
