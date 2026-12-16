@@ -370,7 +370,8 @@ itself, not by connection and not by browser tab: a phone and a laptop hold 2 cr
 
 **How history remembers who spoke, without the wire carrying anything extra.** The `id` on the presence list
 (`m1`, `m2`, ...) is minted by the current process and renumbered on a restart, so it only means something
-inside "the presence list as it is now": the presence list and the bubble colours are all it is good for. History
+inside "the presence list as it is now": listing who is here and colouring the bubbles is all it is good
+for. History
 additionally records **an identity reference the server keeps long-term** - each room issues 1 random value
 per identity, stored in a server-side table, and the same account coming back to the same room gets the same
 value however many times the process restarted. That value **never appears on the wire**: when history is

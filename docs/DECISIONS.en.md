@@ -249,6 +249,18 @@ by the id the presence list gives them now, so colours and names line up with th
 absent is named by a stand-in beginning with `x`, the same stand-in for every reader. Rows written before this
 change carry no reference and go out with the id they were written under, displaying exactly as they did.
 
+There is a 2nd half to this, and it is not on the server: **the rows a client is already showing**. A
+replayed row is resolved by the server, but a row that was on screen before the break is never sent again,
+and the presence list renumbers everybody when the process comes back. So if the display re-derives
+"is this mine" by comparing my id right now against the id that row recorded back then, 1 restart is enough
+to move somebody else's sentence into my bubble - sides included. Whether a row is mine is therefore
+1 fact decided at the moment it was received, computed by the state machine and stored on the row; the
+display reads that and does not judge a 2nd time.
+
+The browser lane found this on Firefox, and the end-to-end lane cannot see it at all: an end-to-end client
+honestly receives a fresh replay, while the rows in question are the ones kept on screen. The server half
+was already fixed when this showed up, because the 2 halves act on different rows.
+
 Joining a room now reads that table once, and writing to it must not become a condition for entering: a room
 whose database somebody else has locked is still a room people can read and talk in, so when the write fails
 the identity gets a value valid for this process only and the failure is said out loud. The degraded case is
@@ -666,6 +678,7 @@ decided against it" look the same in the code; only writing them down tells them
 | :--- | :--- | :--- |
 | A very small number of messages may be duplicated after reconnecting | Disconnecting after sending, before the acknowledgement arrives | Duplicates are preferred over silently losing anything; resending costs nothing, de-duplication needs extra state. The value of this row is that it gets mistaken for a bug: the usual fix is to stop resending altogether, and that is the worse behaviour |
 | Name suffixes consider only the members online right now | What still reaches this path is 2 cases: an account with no nickname yet, and a database that already held duplicates before registration existed | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration; accounts that do have a name no longer collide |
+| Rows received before a restart can have colours that no longer line up with rows after it | The presence list renumbers everybody, and a row on screen is never resent | The name and the "is this mine" answer are fixed at receipt and stay right; only the colour is derived from the id as an index. Making colours line up across a restart needs a stable speaker key on the wire, which is the identity fingerprint the entry above refuses |
 | A name that was registered elsewhere cannot be appealed for | 2 accounts want 1 name, or a name was already stored by another account before registration existed | The rule is that the name belongs to whoever holds the registration, and moving it needs an administrator who intervenes - that flow is not built. The refused side can always pick another name and is never stuck, and a room never shows 2 accounts under 1 name |
 | A new verification does not invalidate credentials on other devices | A mailbox is briefly in someone else's hands and then taken back | Turning a new verification into a kick-everyone-out event pretends it is a password reset. Changing a password and an administrator reset do revoke the other credentials, but the "which devices do I have" list with its controls is still an unfinished feature rather than 1 flag |
 | Whether the credential rides the ws handshake depends on the browser | A browser that does not treat a same-site WebSocket as same-site | The server has verification when it reads the header, and when it does not the connection is refused with `sign_in_required` exactly like a missing credential, with no extra error. The browser lane now drives that half on Chromium, Firefox and WebKit instead of leaving it to the end-to-end suite's hand-written header, so an engine that decides differently shows up as 1 red row rather than as an unknown |

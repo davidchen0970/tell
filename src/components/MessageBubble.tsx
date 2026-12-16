@@ -1,7 +1,7 @@
 import type { TimelineRow } from '../lib/socket-machine';
 import { formatClock, senderColor } from '../lib/format';
 
-export function MessageBubble({ row, myId }: { row: TimelineRow; myId: string | null }) {
+export function MessageBubble({ row }: { row: TimelineRow }) {
   if (row.kind === 'system') {
     return (
       <li className="flex justify-center py-1">
@@ -13,7 +13,10 @@ export function MessageBubble({ row, myId }: { row: TimelineRow; myId: string | 
     );
   }
 
-  const mine = myId !== null && row.senderId === myId;
+  // 「這句是我講的嗎」只有 1 個答案，而且是狀態機在收到那 1 刻算好的（row.mine）。在這裡重算 1 次就會
+  // 出現 2 個真相：在場名單上的識別符是每個處理序現場發的，重啟之後會換人，於是從前收到的 1 列會在
+  // 某次重新渲染時突然變成「我」講的，氣泡跟著換邊。名稱與所屬都是收下的當時就定下來的事。
+  const mine = row.mine;
   const stateHint =
     row.state === 'sending'
       ? '送出中…'

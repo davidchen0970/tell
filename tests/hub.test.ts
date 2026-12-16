@@ -716,7 +716,7 @@ describe('reconnect replay', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, {});
 
-    // 比的是下線的欄位：歷史列另外帶 1 個只在水端用的作者參照，它從不上線。
+    // 比的是會送給客戶端的欄位：歷史列另外帶 1 個只在伺服端用的作者參照，它從來不送出去。
     assert.deepEqual(
       welcome.history.map((row) => [row.id, row.senderId, row.senderName, row.text]),
       hub.history.recent().map((row) => [row.id, row.senderId, row.senderName, row.text]),

@@ -160,13 +160,17 @@ cause has already been narrowed, so the next person does not start over. The 2nd
   files run together. Until that is settled, the restart case **deliberately does not assert that this
   sentence appears once**; it asserts that it does not disappear, because a permanently red line here
   would hide every other failure.
-* ~~Restarting renumbers members, and old messages change owner with them.~~ **Fixed**: history now records a
-  long-term identity reference that is **kept at the server only**, and a replay resolves it per reader into a
-  token they understand - the id the presence list gives that person if they are in the room, otherwise a stand-in
-  that cannot collide with one. No field was added to the wire, so no comparable long-term fingerprint either.
-  The trade-offs and the degraded case are in the DECISIONS entry "History keeps a server-side reference and
-  resolves it per reader"; what guards it are the presence-list tests, the end-to-end restart case and 1
-  browser case that a restart must not move somebody else's sentence into your own bubble.
+* ~~Restarting renumbers members, and old messages change owner with them.~~ **Fixed, in 2 halves**. On the
+  server: history records a long-term identity reference **kept at the server only**, and a replay resolves it
+  per reader into a token they understand - the id the presence list gives that person if they are in the room,
+  otherwise a stand-in that cannot collide with one - so no field was added to the wire and no comparable
+  long-term fingerprint either. On the client: rows already on screen are never resent, so "is this mine" is
+  now computed once at receipt by the state machine and stored on the row instead of being derived from the
+  current id at every render - without that half, Firefox still moved somebody else's sentence into your
+  bubble. Trade-offs and the degraded case are in the DECISIONS entry "History keeps a server-side reference
+  and resolves it per reader"; what guards this are the presence-list tests, the state-machine tests, the
+  end-to-end restart case and 1 browser case that a restart must not move somebody else's sentence into your
+  own bubble.
 
 ## 4. Maintenance loose ends
 

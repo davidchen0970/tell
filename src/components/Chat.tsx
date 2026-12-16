@@ -187,7 +187,7 @@ export function Chat({
             </li>
           )}
           {snapshot.rows.map((row) => (
-            <MessageBubble key={row.key} row={row} myId={myId} />
+            <MessageBubble key={row.key} row={row} />
           ))}
         </ul>
         <PresenceList members={snapshot.members} myId={myId} />

@@ -488,6 +488,36 @@ describe('list content and ordering', () => {
     assert.deepEqual(h.texts(), ['第一則', '第二則']);
   });
 
+  it('a row kept from the previous process keeps the answer about whose it is', () => {
+    const h = harness();
+    connect(h);
+    h.frame({ type: 'chat', entry: entry(3, '別人的話', { senderId: 'm1', senderName: '小美' }) });
+    assert.equal(h.chatRows()[0]?.mine, false);
+
+    // 重啟之後在場名單重新編號，這 1 次「我」拿到了 m1，正好是剛才那 1 列帶著的識別符。列是留著的、
+    // 沒有重送，所以它所屬只能是收下當時的那個答案；否則 1 次重啟就會把別人講的話搬到我的氣泡裡。
+    h.dispatch({ kind: 'socket_closed' });
+    h.dispatch({ kind: 'socket_open' });
+    h.frame(
+      welcome({
+        self: { id: 'm1', tempId: 't_me', name: '小明' },
+        members: [member('m1', '小明'), member('m2', '小美')],
+        historyMode: 'delta',
+        history: [],
+      }),
+    );
+
+    const kept = h.chatRows().find((row) => row.text === '別人的話');
+    assert.ok(kept !== undefined, 'the row is still on screen after the break');
+    assert.equal(kept.senderId, 'm1', 'and its sender id really did become the one I now hold');
+    assert.equal(
+      kept.mine,
+      false,
+      'which is exactly why ownership is decided once, at receipt, and never derived from an id again',
+    );
+  });
+
+
   it('the same message id delivered over and over appears only once', () => {
     const h = harness();
     connect(h);

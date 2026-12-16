@@ -147,8 +147,14 @@ test('a server that goes away comes back with the room intact, and the page keep
 
   await stack.restart();
   // Saying so is part of the promise: a connection that dies quietly looks identical to a page that
-  // simply stopped caring.
-  await expect(alicePage.getByRole('status')).toContainText('與伺服器失聯', { timeout: 10_000 });
+  // simply stopped caring. Which of the 2 honest notices it is depends on how the server got out of
+  // the way - a graceful close announces the shutdown, a dead socket reports the loss, and a page already
+  // retrying says it is joining again - so the promise is asserted as "the page is telling me something
+  // about the connection", not as 1 exact sentence. 2 elements can carry role=status at this moment, hence
+  // first().
+  await expect(alicePage.getByRole('status').first()).toContainText(/與伺服器失聯|伺服器即將關閉/, {
+    timeout: 10_000,
+  });
 
   // Recovery is the banner being gone rather than the banner going green, and nothing that was on
   // screen is allowed to have vanished. Exact-once for THIS sentence is deliberately not asserted: see
@@ -180,32 +186,50 @@ test('a restart does not move somebody else sentence into your own bubble', asyn
   const bob = person(stack, 'listener');
   const handle = await createRoom(alice, journeyRoomName('所屬'), 'public');
   const said = uniqueText('誰講的');
+  const later = uniqueText('重啟之後');
 
   const alicePage = await enterRoom(browser, alice, handle);
   const bobPage = await enterRoom(browser, bob, handle);
   await bobPage.getByPlaceholder(COMPOSER_PLACEHOLDER).fill(said);
   await bobPage.keyboard.press('Enter');
 
-  const rowsOn = (page: Page) => page.locator('main ul').first().locator('> li').filter({ hasText: said });
-  await expect.poll(() => rowsOn(alicePage).count()).toBeGreaterThanOrEqual(1);
-  await expect(rowsOn(alicePage).first()).toContainText(bob.nickname);
+  const rowsOn = (page: Page, marker: string) =>
+    page.locator('main ul').first().locator('> li').filter({ hasText: marker });
+  await rowsHolding(alicePage, said).toEqual([expect.stringContaining(said)]);
+  await expect(rowsOn(bobPage, said).first()).toContainText('我');
+  // His own row has to have stopped saying 送出中 before the kill, for the same reason the case above waits
+  // for it: a sentence whose receipt had not landed may be sent again, and restarting in that moment would
+  // measure that trade-off instead of what this case is about.
+  await expect(rowsOn(bobPage, said).first()).not.toContainText('送出中');
+
+  // Leaving 1 person behind is what makes the renumbering certain instead of a coin flip: Bob is m2 going
+  // in and the only member coming out, so his id MUST change. Without this the 2 pages can reconnect in
+  // the order they arrived, nobody's id moves, and the case cannot see the defect at all.
+  await alicePage.context().close();
 
   await stack.restart();
-  await expect(alicePage.getByRole('status')).toHaveCount(0, { timeout: 40_000 });
 
-  // Whether the 2 pages happen to reconnect in the same order they arrived is not controllable from a
-  // test, so this case can only be 1 guard among several: the deterministic proof that ownership rests
-  // on the durable reference, and not on the per-process roster id, is in the state-machine layer and in
-  // the end-to-end restart case. What this case adds is that nobody watching the screen sees a sentence
-  // change speaker while they are looking at it.
-  await expect.poll(() => rowsOn(alicePage).count()).toBeGreaterThanOrEqual(1);
-  await expect(rowsOn(alicePage).first()).toContainText(bob.nickname);
-  await expect(rowsOn(alicePage).first()).not.toContainText('我');
+  // Recovery is proven with traffic rather than with the banner: the banner is transient, and after
+  // a graceful close a page that reconnects quickly goes straight back to ready without ever drawing it.
+  // A sentence that leaves Bob's own page in the state "the server has it" can only mean his connection
+  // came back on the new process.
+  await bobPage.getByPlaceholder(COMPOSER_PLACEHOLDER).fill(later);
+  await bobPage.keyboard.press('Enter');
+  await expect(rowsOn(bobPage, later).first()).not.toContainText('送出中', { timeout: 20_000 });
 
-  // And the other half of the same fact: the person who said it still owns it after the restart, even
-  // though the roster gave everybody a new short id.
-  await expect.poll(() => rowsOn(bobPage).count()).toBeGreaterThanOrEqual(1);
-  await expect(rowsOn(bobPage).first()).toContainText('我');
+  // Client half: both rows on Bob's screen are his, the one that crossed the restart included. The 1 that
+  // crossed it carries the id the OLD process gave him, and comparing that against his new id is what used
+  // to hand his own sentence back to him as somebody else's.
+  await expect(rowsOn(bobPage, later).first()).toContainText('我');
+  await expect(rowsOn(bobPage, said).first()).toContainText('我');
+
+  // Server half: a person arriving after the restart reads the store rather than a memory, and both of
+  // Bob's sentences have to arrive as Bob's. This is the row whose stored id now belongs to somebody
+  // else, which is what the per-reader resolution is for.
+  const late = await enterRoom(browser, person(stack, 'passer'), handle);
+  await expect(rowsOn(late, said).first()).toContainText(bob.nickname);
+  await expect(rowsOn(late, said).first()).not.toContainText('我');
+  await expect(rowsOn(late, later).first()).toContainText(bob.nickname);
 });
 
 const WIDE_WIDTH = 1280;
