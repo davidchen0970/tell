@@ -19,7 +19,7 @@ const emptyDrafts: DraftFacts = {
 const emptyLists: RoomLists = { public: [], mine: [] };
 
 export function Home() {
-  const session = useSession(true);
+  const session = useSession();
   const [lists, setLists] = useState<RoomLists>(emptyLists);
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<DraftFacts>(emptyDrafts);

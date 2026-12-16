@@ -9,6 +9,7 @@ import { buildHomeView, roomUrl } from '../src/lib/home.ts';
 import type { HomeView, RoomCard, SessionFacts } from '../src/lib/home.ts';
 import type { AccountRole } from '../shared/protocol';
 import { SignIn } from '../src/components/SignIn.tsx';
+import { SessionProvider } from '../src/hooks/useSession.ts';
 
 function card(overrides: Partial<RoomCard> = {}): RoomCard {
   return {
@@ -25,7 +26,9 @@ function card(overrides: Partial<RoomCard> = {}): RoomCard {
 
 describe('the home page renders without a browser', () => {
   it('shows a loading line first, because a flash of the sign-in page is a lie about the session', () => {
-    const html = renderToString(createElement(Home));
+    // Home reads the session from the shared provider, so this is also the case that pins what the
+    // provider's 1st paint is: an answer that has not arrived yet, not "signed out".
+    const html = renderToString(createElement(SessionProvider, null, createElement(Home)));
     assert.match(html, /讀取中/);
   });
 

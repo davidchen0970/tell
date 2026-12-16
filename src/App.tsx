@@ -3,17 +3,25 @@ import { Chat } from './components/Chat';
 import { Home } from './components/Home';
 import { PageShell } from './components/PageShell';
 import { saveNickname } from './lib/account-api';
-import { useSession } from './hooks/useSession';
+import { SessionProvider, useSession } from './hooks/useSession';
 import { handleFromSearch, isAdmitted, pendingRoomPlan, roomUrl } from './lib/home';
 import { loadIdentity, newTempId, saveIdentity } from './lib/identity';
 
 const PENDING_ROOM_KEY = 'tell.pendingRoom';
 
 export default function App() {
+  return (
+    <SessionProvider>
+      <Page />
+    </SessionProvider>
+  );
+}
+
+function Page() {
   const [tempId] = useState(() => loadIdentity()?.tempId ?? newTempId());
   const [search, setSearch] = useState(() => window.location.search);
   const room = handleFromSearch(search);
-  const session = useSession(room !== null);
+  const session = useSession();
   const admitted = isAdmitted(session);
 
   useEffect(() => {
