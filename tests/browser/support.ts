@@ -1,7 +1,8 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { expect } from '@playwright/test';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { BrowserContext } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { ROOM_CREATE_PATH, ROOM_QUERY_PARAM, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../shared/protocol.ts';
 import { startServer, stopServer, waitHealthy } from '../e2e/support.ts';
 import type { ManagedServer } from '../e2e/support.ts';
@@ -124,6 +125,34 @@ export async function createRoom(who: SeededPerson, name: string, visibility: 'p
 
 export function roomPath(handle: string): string {
   return `/?${ROOM_QUERY_PARAM}=${encodeURIComponent(handle)}`;
+}
+
+/**
+ * The room's own list of rows. The page has other lists (the presence area is 1), so a case that counts
+ * "list items" without saying which list is counting the wrong thing.
+ */
+export function messageRowTexts(page: Page): Promise<string[]> {
+  return page
+    .locator('main ul')
+    .first()
+    .locator('> li')
+    .evaluateAll((rows) => rows.map((row) => (row.textContent ?? '').trim()));
+}
+
+export function rowsHoldingCount(page: Page, marker: string): Promise<number> {
+  return messageRowTexts(page).then((rows) => rows.filter((row) => row.includes(marker)).length);
+}
+
+/**
+ * Asserts on the rows that contain a marker rather than on a count, because the failure message then
+ * carries the text of every copy it found. "2 rows, both the same message" and "2 rows, one of them an
+ * arrival announcement" are different defects, and a bare count cannot tell them apart.
+ */
+export function rowsHolding(page: Page, marker: string) {
+  return expect.poll(async () => {
+    const rows = await messageRowTexts(page);
+    return rows.filter((row) => row.includes(marker));
+  }, { timeout: 10_000 });
 }
 
 function assertTemporary(directory: string): void {

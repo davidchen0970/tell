@@ -1,10 +1,11 @@
 import type { MachinePhase } from '../lib/socket-machine';
 
-const PHASE_LABEL: Record<MachinePhase, string> = {
+// 這裡刻意沒有 ready 這 1 項：連線就緒且沒有遺留錯誤時，整條狀態條不畫，其餘的就緒只留下最後
+// 1 個錯誤。留 1 個永遠畫不出來的字，等於留 1 句誰也守不住的宣稱。
+const PHASE_LABEL: Partial<Record<MachinePhase, string>> = {
   idle: '尚未連線',
   connecting: '連線中…',
   registering: '進入房間中…',
-  ready: '已連線',
   reconnecting: '與伺服器失聯，自動重連中…',
   refused: '無法進入這個房間',
 };
@@ -25,6 +26,8 @@ export function ConnectionBanner({
   phase: MachinePhase;
   lastError: string | null;
 }) {
+  const label = PHASE_LABEL[phase];
+
   if (phase === 'ready' && lastError === null) {
     return null;
   }
@@ -34,7 +37,7 @@ export function ConnectionBanner({
       className={`flex items-center gap-3 border-b px-4 py-2 text-sm ${PHASE_TONE[phase]}`}
       role="status"
     >
-      {phase !== 'ready' && <span>{PHASE_LABEL[phase]}</span>}
+      {label !== undefined && <span>{label}</span>}
       {lastError !== null && <span className="ml-auto truncate text-xs opacity-80">{lastError}</span>}
     </div>
   );

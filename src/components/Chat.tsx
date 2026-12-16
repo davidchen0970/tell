@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { TEXT_MAX_LENGTH } from '../../shared/protocol';
+import { NAME_MAX_LENGTH, TEXT_MAX_LENGTH } from '../../shared/protocol';
 import { countChars, normalizeText } from '../../shared/validate';
 import { useChatSocket } from '../hooks/useChatSocket';
 import { homeUrl } from '../lib/home';
@@ -29,6 +29,8 @@ export function Chat({
   );
   const [draft, setDraft] = useState('');
   const [panelOpen, setPanelOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
   const onSessionChanged = useCallback(() => setSessionGeneration((current) => current + 1), []);
   const listRef = useRef<HTMLUListElement>(null);
   const pinnedRef = useRef(true);
@@ -68,6 +70,9 @@ export function Chat({
     setDraft('');
   }
 
+  const nameLength = countChars(nameDraft);
+  const nameReady = normalizeText(nameDraft).length > 0 && nameLength <= NAME_MAX_LENGTH;
+
   const myId = snapshot.self?.id ?? null;
   const pendingHint =
     snapshot.queuedCount > 0 ? `${String(snapshot.queuedCount)} 則尚未送出` : null;
@@ -80,13 +85,64 @@ export function Chat({
           <span className="text-zinc-100">{identity.name}</span> 在{' '}
           <span className="text-zinc-100">{snapshot.roomName ?? room}</span>
         </span>
-        <button
-          type="button"
-          onClick={() => onRename(identity.name)}
-          className="ml-auto rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-zinc-800"
-        >
-          改名
-        </button>
+        {renaming ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!nameReady) {
+                return;
+              }
+              setRenaming(false);
+              onRename(normalizeText(nameDraft));
+            }}
+            className="ml-auto flex items-center gap-2"
+          >
+            <label className="sr-only" htmlFor="room-nickname">
+              新的名字
+            </label>
+            <input
+              id="room-nickname"
+              autoFocus
+              value={nameDraft}
+              onChange={(event) => setNameDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setRenaming(false);
+                }
+              }}
+              placeholder="新的名字"
+              className="h-8 w-36 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-xs outline-none focus:border-violet-500"
+            />
+            <span className="text-xs text-zinc-600">
+              {String(nameLength)} / {String(NAME_MAX_LENGTH)}
+            </span>
+            <button
+              type="submit"
+              disabled={!nameReady}
+              className="rounded-md bg-violet-600 px-2.5 py-1 text-xs font-medium text-white transition disabled:cursor-not-allowed disabled:bg-zinc-700"
+            >
+              確認
+            </button>
+            <button
+              type="button"
+              onClick={() => setRenaming(false)}
+              className="rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-zinc-800"
+            >
+              取消
+            </button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setNameDraft(identity.name);
+              setRenaming(true);
+            }}
+            className="ml-auto rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-zinc-800"
+          >
+            改名
+          </button>
+        )}
         <a
           href={homeUrl()}
           className="rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-zinc-800"

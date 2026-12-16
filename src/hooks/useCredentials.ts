@@ -77,11 +77,18 @@ export function useCredentials(active: boolean, isAdmin: boolean): CredentialLis
         method: 'POST',
         body: JSON.stringify({ handle }),
       });
-      const body = (await response.json().catch(() => ({}))) as { revoked?: unknown; current?: unknown };
-      if (body.current === true) {
-        setNotice('這份憑證已簽出，重新整理頁面即可');
+      const body = (await response.json().catch(() => ({}))) as { revoked?: unknown };
+      if (!response.ok) {
+        setNotice('撤銷失敗');
+        return;
       }
-      setNotice(response.ok ? null : '撤銷失敗');
+      if (body.revoked !== true) {
+        // 識別符受帳號約束，拿別人的來撤銷得到的是「沒撤銷任何東西」而不是錯誤。這句話要說出來，
+        // 否則畫面上什麼都沒變，看起來像按鈕壞了。這裡也不重讀清單：重讀的成功路徑會把這句蓋掉。
+        setNotice('那份憑證不屬於這個帳號，沒有撤銷任何東西');
+        return;
+      }
+      setNotice(null);
       void read();
     } catch {
       setNotice('撤銷失敗');

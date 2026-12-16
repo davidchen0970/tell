@@ -332,12 +332,19 @@ function JoinPanel({ join, onChange }: { join: JoinFacts; onChange: (value: stri
         房間識別符
       </label>
       <input id="join-handle" value={join.handle} onChange={(event) => onChange(event.target.value)} className={inputClass} />
-      <a
-        href={join.trimmed.length === 0 ? undefined : roomUrl(join.trimmed)}
-        className={join.trimmed.length === 0 ? `${primaryClass} mt-4 inline-block pointer-events-none opacity-50` : `${primaryClass} mt-4 inline-block`}
-      >
-        進入
-      </a>
+      {/*
+        沒有輸入時給的是 1 個真的停用按鈕，不是 1 個把 href 留空、再用樣式假裝不能按的連結。後者在
+        無障礙樹裡沒有「停用」這 1 個狀態，鍵盤操作者也照常停得上去。
+      */}
+      {join.trimmed.length === 0 ? (
+        <button type="button" disabled className={`${primaryClass} mt-4 w-full`}>
+          進入
+        </button>
+      ) : (
+        <a href={roomUrl(join.trimmed)} className={`${primaryClass} mt-4 inline-block`}>
+          進入
+        </a>
+      )}
     </section>
   );
 }
