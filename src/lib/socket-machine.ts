@@ -248,7 +248,31 @@ export function createMachine(options: MachineOptions): Machine {
     return commands;
   }
 
+  /**
+   * 認領 1 張回執：把本地那 1 列還沒入庫的草稿換掉，並讓 flushPending 不再重送。
+   * 有 2 條路會把回執送到：連線中是 `chat` 幀，斷線重連時是 `welcome` 裡重播的同一列。兩邊都必須走
+   * 這裡，否則走重播那條路的回執會被當成沒發生過，那句話就會再送 1 次。
+   */
+  function claimReceipt(clientMsgId: ClientMsgId): void {
+    pending.delete(clientMsgId);
+    const superseded = indexOfKey(`${LOCAL_ROW_PREFIX}${clientMsgId}`);
+    if (superseded !== -1) {
+      rows.splice(superseded, 1);
+    }
+  }
+
   function adoptHistory(history: ChatEntry[], mode: 'full' | 'delta'): void {
+    // 帶著我的 clientMsgId 的重播列，就是那張回執本身。斷線把最後 1 幀留在路上的時候，這句話其實早就
+    // 入庫了；不在這裡認領，記錄會留在 pending 裡（重連時 inFlight 已被歸零），下面 applyWelcome 結尾的
+    // flushPending 就把它再送 1 次，房間裡因此出現同 1 句話的 2 列、2 個序號。
+    for (const entry of history) {
+      // 只認自己那 1 份：`clientMsgId` 是各客戶端自己取的，別人那句話剛好帶著同 1 個 id 時，不能把
+      // 我還沒送出去的話當成已入庫——那句話會靜靜地消失，比重複更糟。
+      if (entry.clientMsgId !== undefined && entry.senderId === self?.id) {
+        claimReceipt(entry.clientMsgId);
+      }
+    }
+
     const localRows = rows.filter(
       (row) => row.kind === 'chat' && row.entryId === null && pending.has(row.clientMsgId),
     );
@@ -297,11 +321,7 @@ export function createMachine(options: MachineOptions): Machine {
     knownSeq = noteFrom(entry);
     const clientMsgId = entry.clientMsgId;
     if (clientMsgId !== undefined) {
-      pending.delete(clientMsgId);
-      const superseded = indexOfKey(`${LOCAL_ROW_PREFIX}${clientMsgId}`);
-      if (superseded !== -1) {
-        rows.splice(superseded, 1);
-      }
+      claimReceipt(clientMsgId);
     }
     const duplicate = indexOfKey(`entry:${entry.id}`);
     if (duplicate !== -1) {

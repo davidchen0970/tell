@@ -374,6 +374,64 @@ describe('claiming optimistic bubbles', () => {
   });
 });
 
+describe('a receipt that arrives by way of replay', () => {
+  it('is taken for the receipt it is, instead of sending an acknowledged message a 2nd time', () => {
+    const h = harness();
+    connect(h);
+    h.dispatch({ kind: 'local_send', clientMsgId: 'dup1', text: '這句話已經入庫' });
+    assert.equal(h.snapshot().queuedCount, 1, 'the receipt has not landed yet, so the record is still held');
+
+    // 斷線的那 1 瞬剛好把最後 1 幀留在路上：伺服端早就收下了這句話，客戶端卻還沒拿到回執。
+    h.dispatch({ kind: 'socket_closed' });
+    h.dispatch({ kind: 'socket_open' });
+
+    // 重連時伺服端把同 1 句話放進 welcome 重播回來。這 1 列就是那張回執，只是改走了另 1 條路。
+    const commands = h.dispatch({
+      kind: 'frame',
+      frame: welcome({
+        historyMode: 'full',
+        history: [entry(7, '這句話已經入庫', { senderId: 'm9', senderName: '小明', clientMsgId: 'dup1' })],
+      }),
+    });
+
+    assert.deepEqual(
+      commands.filter((command) => command.kind === 'send'),
+      [],
+      'a message the store already has must not go out again',
+    );
+    assert.equal(h.snapshot().queuedCount, 0, 'the replay claims the optimistic record instead of leaving it queued');
+    assert.deepEqual(h.texts(), ['這句話已經入庫'], 'and the room shows the sentence once');
+  });
+
+  it('does not let somebody else replayed sentence claim mine by accident', () => {
+    const h = harness();
+    connect(h);
+    h.dispatch({ kind: 'local_send', clientMsgId: 'same1', text: '我還沒送出去的話' });
+    h.dispatch({ kind: 'socket_closed' });
+    h.dispatch({ kind: 'socket_open' });
+
+    // clientMsgId 是各客戶端自己取的，所以「別人的 1 列剛好帶著我的 id」是會發生的事。那一刻我的話
+    // 還沒有入庫，把它當成已入庫就是讓它靜靜地消失，而那比重複更糟。
+    const commands = h.dispatch({
+      kind: 'frame',
+      frame: welcome({
+        historyMode: 'full',
+        history: [entry(7, '別人的話', { senderId: 'm1', senderName: '小美', clientMsgId: 'same1' })],
+      }),
+    });
+    const payloads = commands.flatMap((command) => (command.kind === 'send' ? [command.payload] : []));
+
+    assert.ok(
+      payloads.some((payload) => payload.includes('我還沒送出去的話')),
+      'my own message still goes out after the reconnect',
+    );
+    assert.ok(
+      h.chatRows().some((row) => row.text === '我還沒送出去的話' && row.state === 'sending'),
+      'and it is still held as mine while it has no entry of its own',
+    );
+  });
+});
+
 describe('a room that refuses you', () => {
   function refuse(h: ReturnType<typeof harness>, code: string, message: string): void {
     h.frame({ type: 'error', code, message } as ServerMessage);

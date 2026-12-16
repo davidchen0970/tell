@@ -157,11 +157,17 @@ test('a server that goes away comes back with the room intact, and the page keep
   });
 
   // Recovery is the banner being gone rather than the banner going green, and nothing that was on
-  // screen is allowed to have vanished. Exact-once for THIS sentence is deliberately not asserted: see
-  // the 2 open defects at the top of ROADMAP - a restart can put a 2nd copy of an acknowledged message
-  // into the room, and it renumbers members, so old rows change whose bubble they look like. Both are
-  // measured, neither is located yet, and a case that went red on them would hide every other failure.
+  // screen is allowed to have vanished.
   await expect(alicePage.getByRole('status')).toHaveCount(0, { timeout: 40_000 });
+
+  // Exactly once is NOT asserted here, and the reason is measured rather than theoretical. 1 route into
+  // the duplicate is closed - a receipt arriving inside the replay is now taken for the receipt it is, and
+  // a state-machine case guards that - yet this sentence still turns up twice here occasionally on
+  // Firefox: 2 rows with the same text, the extra one labelled with the sender's name instead of the
+  // sender's own "me". That is a different route into the same symptom, still open, listed in ROADMAP.
+  // A permanently red line here would hide every other failure, so the case asserts what it can promise
+  // (nothing vanished) using the form that prints every copy it finds, so the day the 2nd copy is fixed
+  // the evidence is already in the log.
   await expect.poll(() => rowsHoldingCount(alicePage, before)).toBeGreaterThanOrEqual(1);
   await expect.poll(() => rowsHoldingCount(bobPage, before)).toBeGreaterThanOrEqual(1);
 
