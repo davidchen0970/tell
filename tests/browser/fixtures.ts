@@ -13,6 +13,15 @@ export function browserNickname(role: string): string {
   return name;
 }
 
+/**
+ * An address nobody has ever used, for the case that has to EARN a credential instead of being handed
+ * one. Unique per attempt rather than per run: when the lane repeats a file, the previous attempt already
+ * finished that account, and the second attempt would be measured against a different starting state.
+ */
+export function freshAddress(purpose: string): string {
+  return `${purpose}${runTag()}${String(Date.now())}@corp.example`;
+}
+
 export function journeyRoomName(label: string): string {
   const name = `${label}房間${runTag()}`;
   if ([...name].length > ROOM_NAME_MAX_LENGTH) {

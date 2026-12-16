@@ -266,6 +266,23 @@ whose database somebody else has locked is still a room people can read and talk
 the identity gets a value valid for this process only and the failure is said out loud. The degraded case is
 1 identity briefly holding 2 references until the store accepts a write again, which beats shutting the door.
 
+### A receipt arrives by 2 routes and both of them count
+
+`clientMsgId` is what a client uses to claim a receipt. A receipt arrives by 2 routes: a `chat` frame while
+the connection is up, and - after a break - the very same row coming back inside the `welcome` history,
+carrying the same `clientMsgId`.
+
+Honouring only the 1st route does not merely put an extra row on screen. The record stays in the
+not-yet-sent list (reconnecting clears its in-flight mark on purpose, so that a message which truly never
+arrived can be tried again) and the end of the reconnect hands it out a 2nd time, which is how 1 sentence
+becomes 2 rows in the room and 2 rows in the store with different sequence numbers.
+
+So the boundary is stated here: **a message that already appears in the history is never sent again** - only
+one the history does not have yet may be retried. That is the same fact as the "duplicates are preferred over
+silently losing anything" limitation, seen from the other end, which is why each end has its own test: 1
+proves a message with no receipt is tried again, the other proves a receipt arriving by way of replay is
+taken for a receipt.
+
 ### Sequence numbers and lineage survive restarts
 
 Once there is a store, one question has to be settled: does `seq` keep counting after a
@@ -318,6 +335,15 @@ and it starts its own 2 services instead of asking the reader to stop the develo
 reason both times - it runs on the machine somebody is using, and sharing any piece of state would collapse
 "the test is red" and "my data is broken" into the same message, which is the last thing a test lane should
 cause.
+
+
+One more boundary, learned from a person reporting a bug: **putting a credential in the cookie jar is not
+the same as earning one**. Almost every case in this lane injected a ready-made credential, so the stretch
+of road after a credential is earned - which step the screen should move to - was never walked, and a render
+loop that only appears when somebody really presses the confirm button lived there. The question that
+decides whether a case belongs in this lane is therefore: **is this failure only visible once the screen is
+actually running?** When it is, the case has to include how the person reaches that step, not just the end
+state it lands on.
 
 ### The connection path is a protocol constant, not an environment variable
 
@@ -676,7 +702,7 @@ decided against it" look the same in the code; only writing them down tells them
 
 | Limitation | Trigger condition | Trade-off that accepts it |
 | :--- | :--- | :--- |
-| A very small number of messages may be duplicated after reconnecting | Disconnecting after sending, before the acknowledgement arrives | Duplicates are preferred over silently losing anything; resending costs nothing, de-duplication needs extra state. The value of this row is that it gets mistaken for a bug: the usual fix is to stop resending altogether, and that is the worse behaviour |
+| A very small number of messages may be duplicated after reconnecting | In 1 window only: disconnecting after sending while the history does not have the message yet (anything already in the history is never resent - see "A receipt arrives by 2 routes") | Duplicates are preferred over silently losing anything; resending costs nothing, de-duplication needs extra state. The value of this row is that it gets mistaken for a bug: the usual fix is to stop resending altogether, and that is the worse behaviour |
 | Name suffixes consider only the members online right now | What still reaches this path is 2 cases: an account with no nickname yet, and a database that already held duplicates before registration existed | No mapping from `tempId` to a name to maintain, which avoids 2 classes of bug: stale entries and concurrent registration; accounts that do have a name no longer collide |
 | Rows received before a restart can have colours that no longer line up with rows after it | The presence list renumbers everybody, and a row on screen is never resent | The name and the "is this mine" answer are fixed at receipt and stay right; only the colour is derived from the id as an index. Making colours line up across a restart needs a stable speaker key on the wire, which is the identity fingerprint the entry above refuses |
 | A name that was registered elsewhere cannot be appealed for | 2 accounts want 1 name, or a name was already stored by another account before registration existed | The rule is that the name belongs to whoever holds the registration, and moving it needs an administrator who intervenes - that flow is not built. The refused side can always pick another name and is never stuck, and a room never shows 2 accounts under 1 name |

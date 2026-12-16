@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { PASSWORD_MIN_LENGTH, VERIFY_CODE_LENGTH } from '../../shared/protocol';
 import { useVerification } from '../hooks/useVerification';
 import { canConfirm, canLogin, canRequest } from '../lib/verification';
@@ -25,11 +25,33 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const { state, setAddress, setCode, setPasswordDraft, setMode, request, confirm, login } = useVerification();
   const byPassword = state.mode === 'password';
 
+  /**
+   * 「登入完成了」這件事要講 1 次，而且只在跨進 verified 那 1 刻講。
+   *
+   * 依賴陣列裡放 callback 本身是這條鏈斷掉的地方：父層每次渲染都重建 `actions`，`onSignedIn` 每 1 次都是
+   * 不同的識別，於是這個 effect 每渲染 1 次就再跑 1 次 → 再刷 1 次 session → 父層再渲染 → 無限迴圈。
+   * 而每次刷新都會取消上 1 次還沒回來的請求，所以「已經驗證」這個答案永遠進不了狀態，畫面上就是驗證碼
+   * 輸完之後整頁卡住、不往下走。
+   *
+   * callback 改放 ref：effect 只認 status 的變化，而叫到的永遠是最後 1 次渲染的那個 callback。
+   */
+  const notify = useRef(onSignedIn);
   useEffect(() => {
-    if (state.status === 'verified') {
-      onSignedIn();
+    notify.current = onSignedIn;
+  });
+
+  const notified = useRef(false);
+  useEffect(() => {
+    if (state.status !== 'verified') {
+      notified.current = false;
+      return;
     }
-  }, [state.status, onSignedIn]);
+    if (notified.current) {
+      return;
+    }
+    notified.current = true;
+    notify.current();
+  }, [state.status]);
 
   const notice = state.notice === null ? null : NOTICE_TEXT[state.notice];
 

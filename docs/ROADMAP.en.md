@@ -2,7 +2,7 @@
 
 <!-- Derived work: docs/ROADMAP.md is the authoritative version. -->
 
-This file holds 3 things: the defects that have been found and not yet fixed, the acceptance checks
+This file holds 3 things: the defects that have been found and where they ended up, the acceptance checks
 that only a person can do, and the protocol questions that 2 features have to settle before any code
 is written.
 
@@ -147,19 +147,36 @@ on purpose. 3 pieces of work remain, and the 2nd has since been done:
 The trade-offs for items 2 and 3 sit in the known-limitations table of DECISIONS; read those
 2 rows before touching either.
 
-## 3. Defects found and not yet fixed
+## 3. Defects found and where they ended up
 
-Both of these came out of the browser lane rather than from speculation, and each says how far the
-cause has already been narrowed, so the next person does not start over. The 2nd has since been fixed; its entry stays where it was to make clear that the 1st is not a leftover of it.
+All 3 of these were reported by a person or came out of the browser lane, not from speculation, and each says
+how far the cause has already been narrowed. 2 are fixed; the 3rd has 1 of its 2 routes closed and is still
+open. And 1 of the causes recorded here at the time was a wrong inference - the corrected account is kept
+below, because that inference is what kept the defect open.
 
-* **A message that was stored and receipted can be sent a 2nd time after the server restarts**, leaving
-  the same sentence twice in the room and twice in the store (1 `clientMsgId`, 2 sequence numbers). What
-  is already ruled out: tests at the state-machine layer prove that an acknowledged message is not sent
-  again once its receipt has landed, so the machine itself is not the culprit - it is the layer around it handing out the same thing
-  once more after the reconnect. What is not known: why it only shows up when several pages and several
-  files run together. Until that is settled, the restart case **deliberately does not assert that this
-  sentence appears once**; it asserts that it does not disappear, because a permanently red line here
-  would hide every other failure.
+* A message that was stored and receipted can be sent a 2nd time after the server restarts. **1 route into it
+  is closed, the symptom is not** - still being chased. What was fixed: the cause really was inside the state
+  machine, not in the layer around it: a receipt reaches the client by 2 routes - a
+  `chat` frame while the connection is up, and the same row arriving inside the `welcome` replay after a
+  reconnect, carrying the same `clientMsgId`. Only the 1st route claimed the receipt, so a receipt delivered by
+  the 2nd left the record sitting in the not-yet-sent list, where the reconnect handed it out again - which is
+  how the room and the store each gained a 2nd row (1 `clientMsgId`, 2 sequence numbers). **The inference
+  recorded here at the time was wrong, and instructively so**: the state machine had been ruled out by tests
+  proving that an acknowledged message is not resent once its receipt lands, but those tests exercised the 1st
+  route only. Proving 1 route correct is not proving both routes correct. Why it appeared only when several
+  pages and several files ran together is explained by the same thing - the disconnect has to land inside the
+  very short window before a receipt is delivered, and more concurrent connections means more attempts at
+  that window. What guards that route is a state-machine case claiming a receipt that arrives by way of replay.
+
+  What is still open: with that route closed, the restart browser case still shows the same sentence twice
+  occasionally (so far only on Firefox, not every run) on the page of the person who was merely watching
+  it. A bystander seeing a sentence they never sent appear twice points at the sentence being accepted
+  twice rather than at the screen drawing 1 row twice - though that is not yet confirmed from the store,
+  which the browser lane cannot read. So the next step is a probe at the end-to-end layer: send, wait for
+  the receipt, restart, reconnect, then count how many rows share that 1 clientMsgId. Until then the case
+  deliberately asserts "nothing vanished" instead of "exactly once", in the form that prints every copy it
+  finds, so the evidence lands in the log on the day the 2nd route is closed.
+
 * ~~Restarting renumbers members, and old messages change owner with them.~~ **Fixed, in 2 halves**. On the
   server: history records a long-term identity reference **kept at the server only**, and a replay resolves it
   per reader into a token they understand - the id the presence list gives that person if they are in the room,
@@ -171,6 +188,20 @@ cause has already been narrowed, so the next person does not start over. The 2nd
   and resolves it per reader"; what guards this are the presence-list tests, the state-machine tests, the
   end-to-end restart case and 1 browser case that a restart must not move somebody else's sentence into your
   own bubble.
+
+* ~~After typing the verification code and pressing its confirm button the page did nothing at all, and
+  never reached the password step.~~ **Fixed**. The whole credential chain was healthy: the server issued the cookie, the
+  browser stored it, and `/verify/session` honestly answered "verified, no password yet". What was broken
+  was the page itself. The callback that announces "signed in" is rebuilt by its parent on every render and
+  sat in an effect's dependency list, so finishing the code started an unbounded self-refresh, and each
+  refresh cancelled the session read still in flight - the answer that would have moved the page forward
+  could never land. The person watching got no error and no progress, just a screen that would not move.
+  **Why every test missed it**: the other browser cases drop an already-earned credential straight into the
+  cookie jar, which steps over exactly the part that broke - what happens after a credential is earned -
+  and the end-to-end lane does not render anything. There is now 1 case that really requests a code, really
+  types it, and asserts the loop as a number (a settled page reads its session a few times), which is the
+  only form this defect can be caught in.
+
 
 ## 4. Maintenance loose ends
 
