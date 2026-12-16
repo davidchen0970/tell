@@ -154,12 +154,13 @@ export function firstHistorySeq(hub: Hub): number {
   return first === undefined ? 0 : seqOf(first.id);
 }
 
-export function makeHub(history?: History) {
+export function makeHub(history?: History, refs?: (key: string) => string) {
   const clock = createClock();
   return {
     hub: createHub({
       epoch: EPOCH,
       ...(history === undefined ? {} : { history }),
+      ...(refs === undefined ? {} : { refs }),
       now: clock.now,
       schedule: clock.schedule,
     }),

@@ -274,4 +274,48 @@ describe('the one-shot migration off the global sequence', () => {
     history.append(entry(history, '新格式的第一則'));
     assert.equal(history.size(), 1);
   });
+
+  it('the reference a message was written under is read back by a later process', () => {
+    const path = dbPath();
+    const db = openDatabase(path);
+    const history = openSqliteHistory(db, 'r_room');
+    history.append(entry(history, '誰講的'), 'rAb12Cd3');
+    db.close();
+
+    // A new connection to the same file is what a restart is for this store.
+    const reopened = openSqliteHistory(openDatabase(path), 'r_room');
+    const window = reopened.recover(0);
+    assert.equal(window.entries[0]?.authorRef, 'rAb12Cd3');
+    assert.equal(
+      window.entries[0]?.senderId,
+      'm1',
+      'the per-process id is still stored, but it is not what ownership rests on',
+    );
+  });
+
+  it('a file written before the column existed still opens, and its rows read back without a reference', () => {
+    const path = dbPath();
+    const db = openDatabase(path);
+    db.exec(`create table message (
+               room_handle text not null,
+               seq integer not null,
+               sender_id text not null,
+               sender_name text not null,
+               body text not null,
+               sent_at integer not null,
+               client_msg_id text,
+               primary key (room_handle, seq)
+             );`);
+    db.prepare(`insert into message (room_handle, seq, sender_id, sender_name, body, sent_at, client_msg_id)
+                values ('r_old', 7, 'm3', '測試者', '舊的一則', 1700000000000, null)`).run();
+
+    const history = openSqliteHistory(db, 'r_old');
+    const window = history.recover(0);
+    assert.equal(window.entries.length, 1, 'the old row survives the column being added');
+    assert.equal(window.entries[0]?.authorRef, undefined, 'nothing is invented for a row that never had one');
+
+    history.append(entry(history, '補上參照的一則'), 'rXy98Zw7');
+    assert.equal(history.recover(0).entries.at(-1)?.authorRef, 'rXy98Zw7');
+    db.close();
+  });
 });

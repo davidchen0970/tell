@@ -175,6 +175,39 @@ test('a server that goes away comes back with the room intact, and the page keep
   await rowsHolding(late, after).toEqual([expect.stringContaining(after)]);
 });
 
+test('a restart does not move somebody else sentence into your own bubble', async ({ browser }) => {
+  const alice = person(stack, 'speaker');
+  const bob = person(stack, 'listener');
+  const handle = await createRoom(alice, journeyRoomName('所屬'), 'public');
+  const said = uniqueText('誰講的');
+
+  const alicePage = await enterRoom(browser, alice, handle);
+  const bobPage = await enterRoom(browser, bob, handle);
+  await bobPage.getByPlaceholder(COMPOSER_PLACEHOLDER).fill(said);
+  await bobPage.keyboard.press('Enter');
+
+  const rowsOn = (page: Page) => page.locator('main ul').first().locator('> li').filter({ hasText: said });
+  await expect.poll(() => rowsOn(alicePage).count()).toBeGreaterThanOrEqual(1);
+  await expect(rowsOn(alicePage).first()).toContainText(bob.nickname);
+
+  await stack.restart();
+  await expect(alicePage.getByRole('status')).toHaveCount(0, { timeout: 40_000 });
+
+  // Whether the 2 pages happen to reconnect in the same order they arrived is not controllable from a
+  // test, so this case can only be 1 guard among several: the deterministic proof that ownership rests
+  // on the durable reference, and not on the per-process roster id, is in the state-machine layer and in
+  // the end-to-end restart case. What this case adds is that nobody watching the screen sees a sentence
+  // change speaker while they are looking at it.
+  await expect.poll(() => rowsOn(alicePage).count()).toBeGreaterThanOrEqual(1);
+  await expect(rowsOn(alicePage).first()).toContainText(bob.nickname);
+  await expect(rowsOn(alicePage).first()).not.toContainText('我');
+
+  // And the other half of the same fact: the person who said it still owns it after the restart, even
+  // though the roster gave everybody a new short id.
+  await expect.poll(() => rowsOn(bobPage).count()).toBeGreaterThanOrEqual(1);
+  await expect(rowsOn(bobPage).first()).toContainText('我');
+});
+
 const WIDE_WIDTH = 1280;
 const NARROW_WIDTH = 375;
 

@@ -148,7 +148,7 @@ The trade-offs for items 2 and 3 sit in the known-limitations table of DECISIONS
 ## 3. Defects found and not yet fixed
 
 Both of these came out of the browser lane rather than from speculation, and each says how far the
-cause has already been narrowed, so the next person does not start over.
+cause has already been narrowed, so the next person does not start over. The 2nd has since been fixed; its entry stays where it was to make clear that the 1st is not a leftover of it.
 
 * **A message that was stored and receipted can be sent a 2nd time after the server restarts**, leaving
   the same sentence twice in the room and twice in the store (1 `clientMsgId`, 2 sequence numbers). What
@@ -158,13 +158,13 @@ cause has already been narrowed, so the next person does not start over.
   files run together. Until that is settled, the restart case **deliberately does not assert that this
   sentence appears once**; it asserts that it does not disappear, because a permanently red line here
   would hide every other failure.
-* **Restarting renumbers members, and old messages change owner with them.** A member id is a short token
-  taken per process, and the history stores that token: after a restart whoever joins first gets `m1`, so
-  something somebody else said earlier starts rendering as "me" (and moves to the other side of the
-  screen), while your own earlier message starts looking like a stranger's. That is not a cosmetic
-  problem - the history records an identity that does not survive a restart. Fixing it means a protocol
-  change (the history would have to store a durable sender reference), which is why it is listed here
-  rather than patched on the way past.
+* ~~Restarting renumbers members, and old messages change owner with them.~~ **Fixed**: history now records a
+  long-term identity reference that is **kept at the server only**, and a replay resolves it per reader into a
+  token they understand - the id the presence list gives that person if they are in the room, otherwise a stand-in
+  that cannot collide with one. No field was added to the wire, so no comparable long-term fingerprint either.
+  The trade-offs and the degraded case are in the DECISIONS entry "History keeps a server-side reference and
+  resolves it per reader"; what guards it are the presence-list tests, the end-to-end restart case and 1
+  browser case that a restart must not move somebody else's sentence into your own bubble.
 
 ## 4. Maintenance loose ends
 

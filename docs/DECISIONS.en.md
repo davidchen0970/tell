@@ -193,6 +193,37 @@ reliably. But a stable account id in the presence list lets anyone watching it f
 link one person's connections under different names. Mailbox verification buys "this address
 belongs to this person", not "everyone may track this person", so the presence list keeps 1
 boolean with no identifying power.
+### History keeps a server-side reference and resolves it per reader
+
+The `m1`, `m2` on the presence list are minted by the process and renumbered after a restart. Letting history
+record that token as "who spoke" did not produce a cosmetic problem: after a restart the first person back
+into the room holds `m1`, and `m1` in the old rows was somebody else, so part of the conversation the screen
+had shown as theirs becomes "me" and their own sentences become a stranger's.
+
+There were 3 roads; the 3rd is what was built:
+
+1. Store the account or a hash of it in the history. The most stable option, but it turns "whose message is
+   this" into a fingerprint that can be compared from outside, which contradicts the decision not to put an
+   account id downstream.
+2. Carry a long-term reference on the wire (`self.ref`, `entry.senderRef`). Cheapest to implement and it does
+   fix ownership - and it is still a fingerprint: inside a room it never changes, so it survives a person
+   renaming themselves, which reintroduces road 1 through the side door. This road was taken and then backed
+   out; it is recorded here so nobody has to walk it twice.
+3. The server issues 1 random long-term reference per (room, identity) and **keeps it at the server**, then
+   resolves it per reader when history is replayed. Nothing about the shape or the number of downstream
+   fields changes, and because every connection of 1 account shares the reference, "several connections are
+   1 member" still holds.
+
+Two consequences of resolving rather than forwarding are worth stating. An author who is in the room is named
+by the id the presence list gives them now, so colours and names line up with the presence list. An author who is
+absent is named by a stand-in beginning with `x`, the same stand-in for every reader. Rows written before this
+change carry no reference and go out with the id they were written under, displaying exactly as they did.
+
+Joining a room now reads that table once, and writing to it must not become a condition for entering: a room
+whose database somebody else has locked is still a room people can read and talk in, so when the write fails
+the identity gets a value valid for this process only and the failure is said out loud. The degraded case is
+1 identity briefly holding 2 references until the store accepts a write again, which beats shutting the door.
+
 ### Sequence numbers and lineage survive restarts
 
 Once there is a store, one question has to be settled: does `seq` keep counting after a

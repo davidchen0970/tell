@@ -453,6 +453,68 @@ describe('multiple connections from one person (anonymous)', () => {
 describe('presence group of a verified identity', () => {
   const ADDR = 'reader@corp.example';
 
+  it('a stored row is handed to each reader under the id that reader can use, not the writer\'s process id', () => {
+    const stored = new Map<string, string>();
+    const refs = (key: string) => {
+      const known = stored.get(key);
+      if (known !== undefined) {
+        return known;
+      }
+      const minted = `r${String(stored.size + 1)}`;
+      stored.set(key, minted);
+      return minted;
+    };
+    const history = createHistory(EPOCH);
+    const SPEAKER = 'speaker@corp.example';
+    const WATCHER = 'watcher@corp.example';
+
+    const first = makeHub(history, refs);
+    const speaker = joinAs(first.hub, SPEAKER, 't_a', '甲');
+    joinAs(first.hub, WATCHER, 't_b', '乙');
+    first.hub.ingest(speaker.client, chatFrame('那一句', 'k1'));
+    const storedAs = history.recent().at(-1)?.senderId;
+
+    // 下一個處理序：同一份歷史與參照表，但乙先回到房間，所以 `m1` 這次是乙。直接沿用舊 id 的話，
+    // 乙會收到 1 則看起來是自己講的訊息。
+    const flipped = makeHub(history, refs);
+    const watcherBack = joinAs(flipped.hub, WATCHER, 't_b', '乙');
+    const speakerBack = joinAs(flipped.hub, SPEAKER, 't_a', '甲');
+    assert.notEqual(
+      welcomeOf(watcherBack.socket).history.at(-1)?.senderId,
+      welcomeOf(watcherBack.socket).self.id,
+      'the other reader never receives it as their own, even though they now hold the id it was written under',
+    );
+    assert.equal(
+      welcomeOf(speakerBack.socket).history.at(-1)?.senderId,
+      welcomeOf(speakerBack.socket).self.id,
+      'the author still receives it as their own',
+    );
+
+    // 而當作者本人就在房裡，讀到的就是他在名冊上現在的代號，顏色與名字才不會跟人對不起來。
+    const both = makeHub(history, refs);
+    const speakerFirst = joinAs(both.hub, SPEAKER, 't_a', '甲');
+    const watcherSecond = joinAs(both.hub, WATCHER, 't_b', '乙');
+    assert.equal(
+      welcomeOf(watcherSecond.socket).history.at(-1)?.senderId,
+      welcomeOf(speakerFirst.socket).self.id,
+      'a present author is named by the id this process gave them',
+    );
+
+    // 作者不在場時讀到的是 1 個代名，而不是從前那個 id：名冊上的 `m1` 已經另有其人。
+    const alone = makeHub(history, refs);
+    const onlyWatcher = joinAs(alone.hub, WATCHER, 't_b', '乙');
+    assert.equal(
+      welcomeOf(onlyWatcher.socket).history.at(-1)?.senderId,
+      `x${stored.get(`account:${SPEAKER}`)}`,
+      'an absent author is named by a stand-in derived from the reference',
+    );
+    assert.notEqual(
+      welcomeOf(onlyWatcher.socket).history.at(-1)?.senderId,
+      storedAs,
+      'and that is deliberately not the id the row was written under',
+    );
+  });
+
   it('the 2nd connection of the same account counts as the same member, and no joined announcement is sent again', () => {
     const { hub } = makeHub();
     const first = joinAs(hub, ADDR, 't_1', '小明');
@@ -654,7 +716,11 @@ describe('reconnect replay', () => {
     const { hub } = withThreeMessages();
     const welcome = reconnect(hub, {});
 
-    assert.deepEqual(welcome.history, hub.history.recent());
+    // 比的是下線的欄位：歷史列另外帶 1 個只在水端用的作者參照，它從不上線。
+    assert.deepEqual(
+      welcome.history.map((row) => [row.id, row.senderId, row.senderName, row.text]),
+      hub.history.recent().map((row) => [row.id, row.senderId, row.senderName, row.text]),
+    );
   });
 });
 

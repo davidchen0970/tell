@@ -58,6 +58,7 @@ import { readMailer } from './mailer';
 import { CLOSE_POLICY_VIOLATION } from './hub';
 import { openRoomHubs } from './room-hubs';
 import { migrateHistoryToRooms, openHistoryRegistry } from './sqlite-history';
+import { openMemberRefs } from './member-refs';
 import { openRooms } from './rooms';
 
 const CLOSE_UNSUPPORTED_DATA = 1003;
@@ -137,8 +138,12 @@ const migration = migrateHistoryToRooms(db, { databasePath: DB_PATH });
 const rooms = openRooms(db);
 rooms.ensureSystem(SYSTEM_ROOM_HANDLE, SYSTEM_ROOM_NAME);
 const histories = openHistoryRegistry(db);
+const memberRefs = openMemberRefs(db, {
+  onError: (room, error) => logFailure(`記錄房間 ${room} 的成員參照`, error),
+});
 const roomHubs = openRoomHubs({
   histories,
+  refs: memberRefs,
   nameOf: (handle) => rooms.find(handle)?.name ?? null,
 });
 

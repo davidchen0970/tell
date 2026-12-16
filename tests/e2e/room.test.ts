@@ -401,6 +401,24 @@ describe('end-to-end: restarting with a database attached', () => {
         [text],
       );
       assert.equal(replay.history[0]?.id, echoed.entry.id, 'the same message keeps the same id across a restart');
+      // In the first process the sender was m1. In this one the first client back is the *other*
+      // account, which is handed m1 too - so a stored row that still carried the old id would be read by
+      // this person as something they said. The store keeps a server-side reference instead, and the
+      // server resolves it per reader.
+      assert.notEqual(
+        replay.history[0]?.senderId,
+        replay.self.id,
+        'a replayed row must not land on the reader who happens to hold the id the writer used to have',
+      );
+
+      const back = new RoomClient(`ws://127.0.0.1:${String(secondPort)}${WS_PATH}`, undefined, {
+        cookie: seeded.cookie(0),
+      });
+      const toAuthor = await back.hello('t_author', '回來的人');
+      const own = toAuthor.history.find((entry) => entry.text === text);
+      assert.ok(own !== undefined, 'the author still receives their own sentence after a restart');
+      assert.equal(own?.senderId, toAuthor.self.id, 'and it arrives as theirs, whatever the roster numbered them');
+      back.close();
 
       const nextText = uniqueText('重啟後');
       after.sendText('k2', nextText);

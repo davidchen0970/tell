@@ -53,7 +53,7 @@ occupies a port and says nothing.
 | type | Fields | Description |
 | :--- | :--- | :--- |
 | `welcome` | `epoch`, `roomName?`, `self`, `members`, `historyMode`, `history`, `serverTime` | The reply to `hello`, and also the snapshot after a reconnect; `roomName` is the room's display name for the interface title and takes part in no decision |
-| `chat` | `entry` | Everyone in the room gets one copy, the sender included |
+| `chat` | `entry` | Everyone in the room gets one copy, the sender included; for replayed rows `senderId` is resolved for the reader being served, see "What a credential does to a room" |
 | `system` | `entry` | `kind` is `joined`, `left` or `notice` |
 | `members` | `members` | The full presence list; the whole list is resent whenever it changes |
 | `error` | `code`, `message`, `clientMsgId?` | When the origin can be identified, `clientMsgId` is always present |
@@ -367,6 +367,26 @@ itself, not by connection and not by browser tab: a phone and a laptop hold 2 cr
   last one dropping sends `left`.
 * The presence list is therefore a list of people, while `/health` reports connection counts
   separately. The two numbers differ and an operator has to read them apart.
+
+**How history remembers who spoke, without the wire carrying anything extra.** The `id` on the presence list
+(`m1`, `m2`, ...) is minted by the current process and renumbered on a restart, so it only means something
+inside "the presence list as it is now": the presence list and the bubble colours are all it is good for. History
+additionally records **an identity reference the server keeps long-term** - each room issues 1 random value
+per identity, stored in a server-side table, and the same account coming back to the same room gets the same
+value however many times the process restarted. That value **never appears on the wire**: when history is
+replayed, the server resolves it into the token the reader in front of it understands. If that identity is
+in the room, the row carries the `id` the presence list gives them now (so the author reads it as theirs and every
+other reader can match it to the presence list); if they are not, the row carries a stand-in beginning with `x`,
+which cannot collide with a presence list id.
+
+Why not put that reference on the wire, or store the account, or a hash of it? All 3 hand a room 1 identity
+fingerprint that can be compared over days and survives a person changing their name, which is exactly what
+the paragraph below refuses to do. Resolving it server-side keeps the value at the server and leaves the
+number and shape of downstream fields exactly as they were.
+
+Rows stored before this mechanism carry no reference and are still sent with the id written at the time, so
+they display exactly as they did before the change; an identity starts accumulating a reference the next
+time it speaks.
 
 Downstream gains exactly 1 field, `Member.verified`, which is absent rather than `false` for an
 anonymous member. It is 1 boolean, not an account identifier: a stable account id in the

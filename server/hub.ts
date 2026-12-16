@@ -12,6 +12,7 @@ import type {
   Epoch,
   HelloMessage,
   Member,
+  MemberId,
   RejectCode,
   ServerMessage,
   SystemEntry,
@@ -20,7 +21,8 @@ import type {
 import { countChars, parseClientMessage, truncateChars } from '../shared/validate';
 import type { ParseFailure } from '../shared/validate';
 import { createHistory } from './history';
-import type { History, HistoryWindow } from './history';
+import type { History, HistoryWindow, StoredChatEntry } from './history';
+import type { MemberRef } from './member-refs';
 
 export const CLOSE_GOING_AWAY = 1001;
 export const CLOSE_POLICY_VIOLATION = 1008;
@@ -44,6 +46,8 @@ export interface ConnectionIdentity {
 
 export interface Presence {
   key: string;
+  /** 這個房間為這個身分長期發的參照，只留在伺服端：不送給任何客戶端，只進歷史。 */
+  ref: MemberRef;
   member: Member;
   verified: boolean;
   clients: Set<HubClient>;
@@ -77,6 +81,12 @@ export interface HubOptions {
   epoch: Epoch;
   roomName?: string;
   history?: History;
+  /**
+   * The durable reference for an identity in this room. Supplied by the room hub layer, which is the
+   * place that knows which room this is; without it the hub falls back to a value that only lives as
+   * long as the process, which is exactly the thing history must not store.
+   */
+  refs?: (key: string) => MemberRef;
   now?: () => number;
   schedule?: (callback: () => void, ms: number) => () => void;
 }
@@ -102,6 +112,20 @@ export function createHub(options: HubOptions): Hub {
   const history = options.history ?? createHistory(epoch);
   let issuedMembers = 0;
   let issuedAnonymous = 0;
+
+  const localRefs = new Map<string, MemberRef>();
+  function refOf(key: string): MemberRef {
+    if (options.refs !== undefined) {
+      return options.refs(key);
+    }
+    const known = localRefs.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const created = `p${String(localRefs.size + 1)}`;
+    localRefs.set(key, created);
+    return created;
+  }
 
   function send(client: HubClient, message: ServerMessage): void {
     deliver(client, JSON.stringify(message));
@@ -221,7 +245,7 @@ export function createHub(options: HubOptions): Hub {
       self: { id: member.id, tempId: message.tempId, name: member.name },
       members: members(),
       historyMode: window.mode,
-      history: window.entries,
+      history: window.entries.map(asRow),
       serverTime: now(),
     });
     if (sharing) {
@@ -242,9 +266,36 @@ export function createHub(options: HubOptions): Hub {
       joinedAt: now(),
       ...(verified ? { verified: true as const } : {}),
     };
-    const presence: Presence = { key, member, verified, clients: new Set<HubClient>() };
+    const presence: Presence = { key, ref: refOf(key), member, verified, clients: new Set<HubClient>() };
     presences.set(key, presence);
     return presence;
+  }
+
+  /**
+   * A stored row knows the reference of whoever wrote it; a reader only knows the ids this process
+   * handed out. So the reference is resolved here, per row: to that identity's current id while it is in
+   * the room, and otherwise to a stand-in that cannot collide with a presence-list id. A restart
+   * renumbers everyone and the old rows start pointing at whoever happens to hold the old number, which
+   * is how somebody else's sentence ends up rendered as yours.
+   */
+  function asRow(entry: StoredChatEntry): ChatEntry {
+    const base: ChatEntry = {
+      id: entry.id,
+      senderId: entry.authorRef === undefined ? entry.senderId : currentIdOf(entry.authorRef),
+      senderName: entry.senderName,
+      text: entry.text,
+      sentAt: entry.sentAt,
+    };
+    return entry.clientMsgId === undefined ? base : { ...base, clientMsgId: entry.clientMsgId };
+  }
+
+  function currentIdOf(ref: MemberRef): MemberId {
+    for (const presence of presences.values()) {
+      if (presence.ref === ref) {
+        return presence.member.id;
+      }
+    }
+    return `x${ref}`;
   }
 
   function allowSend(client: HubClient): boolean {
@@ -279,7 +330,9 @@ export function createHub(options: HubOptions): Hub {
       sentAt: now(),
       clientMsgId: message.clientMsgId,
     };
-    history.append(entry);
+    // 參照跟著這 1 筆存進伺服端，不放進 entry：entry 會原樣廣播給房間裡每一個人，
+    // 那個值一旦到了客戶端手上，就不再只是伺服端自己用的內部值。
+    history.append(entry, client.presence?.ref);
     broadcast({ type: 'chat', entry });
   }
 
